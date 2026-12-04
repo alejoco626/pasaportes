@@ -14,3 +14,16 @@ App de escritorio (Windows) para validar la vigencia de un pasaporte: debe tener
 4. Ejecutar `python pasaporte.py`.
 
 Para generar el `.exe`, ejecutar `construir.bat`. Más detalles en `LEEME.txt`.
+
+
+## Instalar como aplicación (recomendado)
+
+Descarga **Pasaportes-Instalador.exe** desde la última versión:
+https://github.com/alejoco626/pasaportes/releases/latest/download/Pasaportes-Instalador.exe
+
+Se instala sin permisos de administrador, crea acceso directo (escritorio y menú Inicio) e incluye el escáner (Tesseract) dentro.
+La app busca sola actualizaciones al abrirse; también con el botón ⟳ de la cabecera.
+
+### Publicar una versión nueva
+1. Sube los cambios y crea una etiqueta: `git tag v2.8.0 && git push origin v2.8.0`
+2. GitHub Actions compila en Windows, prueba que la app arranca y publica `Pasaportes.exe` y `Pasaportes-Instalador.exe` en Releases.

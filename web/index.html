@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dream &amp; Travel - Pasaportes</title>
 <link rel="icon" href="Icono_Pasaporte.png">
-<link rel="stylesheet" href="estilo.css?v=2.7">
+<link rel="stylesheet" href="estilo.css?v=2.7.0">
 </head>
 <body>
 
@@ -32,6 +32,10 @@
       <strong id="fecha-actual">--/--/----</strong>
       <span id="hora-actual">--:--</span>
     </div>
+    <button class="icono-btn" id="btn-act" type="button" title="Buscar actualizaciones" aria-label="Buscar actualizaciones">
+      <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-13.700 5.600M4 12a8 8 0 0 1 13.700-5.600"/><path d="M18 3v4h-4M6 21v-4h4"/></svg>
+      <span class="punto-act" id="punto-act" hidden></span>
+    </button>
     <button class="icono-btn" id="btn-captura" type="button" title="Captura completa de la app (Ctrl+Shift+S)" aria-label="Captura completa de la app">
       <svg viewBox="0 0 24 24"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.3a1 1 0 0 0 .8-.4l.9-1.2a1 1 0 0 1 .8-.4h3.4a1 1 0 0 1 .8.4l.9 1.2a1 1 0 0 0 .8.4h1.3A2.5 2.5 0 0 1 20 8.500v8A2.5 2.5 0 0 1 17.500 19h-11A2.5 2.5 0 0 1 4 16.500z"/><circle cx="12" cy="12.500" r="3.400"/></svg>
     </button>
@@ -201,6 +205,7 @@
 </main>
 
 <!-- Calendario -->
+<div id="modales"></div>
 <div class="calendario" id="calendario" role="dialog" aria-label="Calendario" hidden></div>
 
 <!-- Zona para soltar archivos -->
@@ -210,8 +215,8 @@
 
 <div id="avisos-flotantes" aria-live="polite"></div>
 
-<script src="logo.js?v=2.7"></script>
-<script src="fechas.js?v=2.7"></script>
-<script src="app.js?v=2.7"></script>
+<script src="logo.js?v=2.7.0"></script>
+<script src="fechas.js?v=2.7.0"></script>
+<script src="app.js?v=2.7.0"></script>
 </body>
 </html>

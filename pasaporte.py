@@ -6,15 +6,20 @@ Ejecutar:  python pasaporte.py
 Generar .exe:  construir.bat
 """
 import base64
+import http.client
 import json
 import os
+import queue
 import sys
+import threading
 
 import webview
 
+import config_app
 import escaner
+import version
 
-VERSION = "2.7"
+VERSION = version.VERSION
 TITULO = "Dream & Travel - Pasaportes v" + VERSION
 
 
@@ -41,12 +46,116 @@ def limpiar_cache_web():
                 shutil.rmtree(ruta, ignore_errors=True)
 
 
+class DescargaEnCurso:
+    """Estado de la descarga de una actualización, consultado por la página."""
+
+    def __init__(self, info):
+        import actualizador
+        self.info = info
+        self.cola = queue.Queue()
+        self.progreso = 0.0
+        self.resultado = None  # ("listo", ruta) o ("error", mensaje)
+        threading.Thread(target=actualizador.hilo_descargar, args=(info, self.cola), daemon=True).start()
+
+    def estado(self):
+        while self.resultado is None:
+            try:
+                mensaje = self.cola.get_nowait()
+            except queue.Empty:
+                break
+            if mensaje[0] == "progreso":
+                if mensaje[2]:
+                    self.progreso = min(1.0, mensaje[1] / mensaje[2])
+            else:
+                self.resultado = mensaje
+        if self.resultado is None:
+            return {"estado": "descargando", "progreso": self.progreso}
+        if self.resultado[0] == "error":
+            return {"estado": "error", "mensaje": f"No se pudo descargar la actualización.\n{self.resultado[1]}"}
+        return {"estado": "listo", "progreso": 1.0}
+
+
+def registrar_error(texto):
+    try:
+        os.makedirs(config_app.CARPETA_REGISTRO, exist_ok=True)
+        with open(config_app.ARCHIVO_ERRORES, "a", encoding="utf-8") as f:
+            f.write(texto.rstrip() + "\n")
+    except OSError:
+        pass
+
+
 class Api:
     """Funciones que el HTML puede llamar con window.pywebview.api.*"""
 
     def __init__(self):
         self._ventana = None
         self._archivo_ajustes = os.path.join(carpeta_datos(), "ajustes.json")
+        self._actualizacion = None
+        self._descarga = None
+        self._candado = threading.Lock()
+        self._listo = threading.Event()
+
+    # ------------------------------------------------------------------ versión y actualizaciones
+    def info_app(self):
+        """Lo primero que pide la página: avisa que cargó y trae versión, si puede actualizarse y si viene de una actualización."""
+        self._listo.set()
+        import actualizador
+        return {"version": VERSION, "puede_actualizar": actualizador.puede_actualizarse(),
+                "actualizado": config_app.ARGUMENTO_ACTUALIZADO in sys.argv}
+
+    def buscar_actualizacion(self, manual=False):
+        """{"hay": False} si no hay nada nuevo; {"hay": True, version, actual}; {"error": texto} si falló y fue manual."""
+        import actualizador
+        if not actualizador.puede_actualizarse():
+            return {"hay": False}
+        actualizador.limpiar_descargas()
+        try:
+            info = actualizador.consultar_ultima_version()
+        except (OSError, ValueError, AttributeError, http.client.HTTPException) as e:
+            return {"hay": False, "error": f"No se pudo consultar GitHub: {e}"} if manual else {"hay": False}
+        if not info or not actualizador.es_mas_nueva(info["version"], VERSION):
+            return {"hay": False}
+        self._actualizacion = info
+        return {"hay": True, "version": info["version"], "actual": VERSION}
+
+    def descargar_actualizacion(self):
+        with self._candado:
+            if self._actualizacion is None:
+                return {"estado": "error", "mensaje": "No hay una actualización pendiente."}
+            if self._descarga is None:
+                self._descarga = DescargaEnCurso(self._actualizacion)
+            return self._descarga.estado()
+
+    def estado_descarga(self):
+        with self._candado:
+            if self._descarga is None:
+                return {"estado": "error", "mensaje": "La descarga no ha empezado."}
+            estado = self._descarga.estado()
+            if estado["estado"] == "error":
+                self._descarga = None  # se puede volver a intentar
+            return estado
+
+    def instalar_actualizacion(self):
+        import actualizador
+        with self._candado:
+            descarga = self._descarga
+        if descarga is None or descarga.resultado is None or descarga.resultado[0] != "listo":
+            return {"ok": False, "mensaje": "La actualización todavía no se ha descargado."}
+        try:
+            actualizador.lanzar_instalador(descarga.resultado[1], descarga.info["sha256"])
+        except (OSError, ValueError) as error:
+            return {"ok": False, "mensaje": f"No se pudo instalar la actualización.\n{error}"}
+        if self._ventana is not None:
+            threading.Timer(0.2, self._ventana.destroy).start()
+        # El instalador necesita el .exe libre: si algo mantiene vivo el proceso, se termina a la fuerza.
+        cierre = threading.Timer(2.0, lambda: os._exit(0))
+        cierre.daemon = True
+        cierre.start()
+        return {"ok": True}
+
+    def registrar_error_pagina(self, texto):
+        registrar_error("Error en la página:\n" + str(texto)[:4000])
+        return True
 
     # ---- ajustes (tema claro/noche) ----
     def obtener_ajustes(self):
@@ -163,7 +272,18 @@ def poner_icono_windows(ventana):
         pass
 
 
+def _nitidez_en_windows():
+    if sys.platform.startswith("win"):
+        try:
+            import ctypes
+            ctypes.windll.shcore.SetProcessDpiAwareness(1)
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(config_app.ID_APP_WINDOWS)
+        except Exception:
+            pass
+
+
 def main():
+    _nitidez_en_windows()
     try:
         limpiar_cache_web()
     except Exception:
@@ -181,8 +301,30 @@ def main():
     )
     api._ventana = ventana
     ventana.events.shown += lambda: poner_icono_windows(ventana)
-    webview.start(http_server=True, private_mode=False, storage_path=carpeta_datos(), icon=ruta_recurso("Icono_Pasaporte.ico"))
+    argumentos = {}
+    if os.environ.get("PASAPORTES_PRUEBA_ARRANQUE"):  # lo usa el flujo de GitHub: la página debe cargar y cerrarse
+        def prueba():
+            if api._listo.wait(45):
+                threading.Event().wait(3)
+            else:
+                registrar_error("Prueba de arranque: la interfaz no terminó de cargar a tiempo.")
+            ventana.destroy()
+        argumentos = {"func": prueba}
+    webview.start(http_server=True, private_mode=False, storage_path=carpeta_datos(),
+                  icon=ruta_recurso("Icono_Pasaporte.ico"), **argumentos)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as e:
+        registrar_error(f"No se pudo abrir la aplicación: {e!r}")
+        if sys.platform.startswith("win"):
+            try:
+                import ctypes
+                ctypes.windll.user32.MessageBoxW(
+                    None, f"No se pudo abrir la aplicación:\n\n{e}\n\nSi falta WebView2, instálalo desde "
+                    "https://developer.microsoft.com/microsoft-edge/webview2/", "Pasaportes", 0x10)
+            except Exception:
+                pass
+        raise

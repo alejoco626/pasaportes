@@ -695,6 +695,83 @@
   }
   reloj(); setInterval(reloj, 1000);
 
+  /* ---------------- Actualizaciones ---------------- */
+  var infoApp = { version: '', puede_actualizar: false, actualizado: false };
+
+  function dialogo(titulo, texto, botones, cuerpoExtra) {
+    return new Promise(function (resolver) {
+      var velo = document.createElement('div'); velo.className = 'velo';
+      var d = document.createElement('div'); d.className = 'dialogo'; d.setAttribute('role', 'dialog');
+      var h3 = document.createElement('h3'); h3.textContent = titulo; d.appendChild(h3);
+      if (texto) { var p = document.createElement('p'); p.textContent = texto; d.appendChild(p); }
+      if (cuerpoExtra) d.appendChild(cuerpoExtra);
+      function cerrar(v) { velo.classList.add('sale'); setTimeout(function () { velo.remove(); }, 160); resolver(v); }
+      velo.cerrar = cerrar;
+      if (botones.length) {
+        var fila = document.createElement('div'); fila.className = 'botones';
+        botones.forEach(function (b) {
+          var el = document.createElement('button'); el.type = 'button';
+          el.className = 'btn' + (b.principal ? ' primario' : ''); el.textContent = b.texto;
+          el.onclick = function () { cerrar(b.valor); };
+          fila.appendChild(el);
+        });
+        d.appendChild(fila);
+      }
+      velo.appendChild(d); $('#modales').appendChild(velo);
+    });
+  }
+
+  function buscarActualizacion(silencio) {
+    if (!api() || !api().buscar_actualizacion) return Promise.resolve();
+    var boton = $('#btn-act');
+    if (!silencio) boton.classList.add('buscando');
+    return api().buscar_actualizacion(!silencio).then(function (r) {
+      boton.classList.remove('buscando');
+      r = r || {};
+      if (r.error && !silencio) { avisar(r.error, { error: true, duracion: 5000 }); return; }
+      if (!r.hay) { if (!silencio) avisar('Ya tienes la última versión (v' + infoApp.version + ').'); return; }
+      $('#punto-act').hidden = false;
+      var texto = 'Hay una versión nueva (' + r.version + ').\nTu versión es la ' + r.actual + '.';
+      if (!infoApp.puede_actualizar) {
+        return dialogo('Actualización disponible', texto + '\n\nDescarga el instalador desde GitHub: la actualización automática solo funciona en la versión instalada.', [{ texto: 'Entendido', principal: true, valor: true }]);
+      }
+      return dialogo('Actualización disponible', texto + '\n\n¿Quieres actualizar ahora?', [{ texto: 'Más tarde', valor: false }, { texto: 'Actualizar', principal: true, valor: true }])
+        .then(function (si) { if (si) descargarActualizacion(r); });
+    }).catch(function () { boton.classList.remove('buscando'); });
+  }
+
+  function descargarActualizacion(info) {
+    var relleno = document.createElement('div'); relleno.className = 'relleno';
+    var barra = document.createElement('div'); barra.className = 'progreso'; barra.appendChild(relleno);
+    var pct = document.createElement('div'); pct.className = 'porcentaje'; pct.textContent = '0 %';
+    var cuerpo = document.createElement('div'); cuerpo.appendChild(barra); cuerpo.appendChild(pct);
+    dialogo('Descargando la versión ' + info.version + '…', '', [], cuerpo);
+    function velo() { var v = document.querySelectorAll('#modales .velo'); return v[v.length - 1]; }
+    function fallo(msg) { var v = velo(); if (v) v.cerrar(); dialogo('Actualización', msg || 'No se pudo instalar la actualización.', [{ texto: 'Cerrar', principal: true, valor: true }]); }
+    function seguir(e) {
+      if (!e || e.estado === 'error') { fallo(e && e.mensaje); return; }
+      var avance = Math.round((e.progreso || 0) * 100);
+      relleno.style.width = avance + '%'; pct.textContent = avance + ' %';
+      if (e.estado === 'listo') {
+        pct.textContent = 'Instalando…';
+        api().instalar_actualizacion().then(function (r) { if (!r || !r.ok) fallo(r && r.mensaje); }).catch(function () { fallo(); });
+        return;
+      }
+      setTimeout(function () { api().estado_descarga().then(seguir).catch(function () { fallo(); }); }, 300);
+    }
+    api().descargar_actualizacion().then(seguir).catch(function () { fallo(); });
+  }
+
+  function iniciarActualizaciones() {
+    if (!api() || !api().info_app) return;
+    api().info_app().then(function (i) {
+      infoApp = i || infoApp;
+      if (infoApp.actualizado) avisar('Pasaportes se actualizó a la versión ' + infoApp.version + '.', { duracion: 5000 });
+      if (infoApp.puede_actualizar) setTimeout(function () { buscarActualizacion(true); }, 2500);
+    });
+  }
+  $('#btn-act').addEventListener('click', function () { buscarActualizacion(false); });
+
   /* ---------------- Arranque ---------------- */
   function revisarMotor() {
     if (!api() || !api().estado_escaner) return;
@@ -704,6 +781,7 @@
   }
   window.addEventListener('pywebviewready', function () {
     revisarMotor();
+    iniciarActualizaciones();
     if (api().obtener_ajustes) api().obtener_ajustes().then(function (a) { if (a && a.tema) aplicarTema(a.tema, false); });
   });
 

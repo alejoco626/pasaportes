@@ -446,3 +446,23 @@ kbd {
 
 /* Tres fechas: la de regreso (base de los 185 días) ocupa todo el ancho */
 .grid-fechas .campo[data-campo="regreso"] { grid-column: 1 / -1; }
+
+
+/* Actualizaciones: botón con punto, diálogo y barra de progreso */
+.icono-btn { position: relative; }
+.punto-act { position: absolute; top: 6px; right: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--ambar-300); border: 2px solid var(--azul-800); animation: latido 1.6s ease-in-out infinite; }
+.icono-btn.buscando svg { animation: gira .8s linear infinite; }
+@keyframes gira { to { transform: rotate(360deg); } }
+@keyframes latido { 50% { transform: scale(1.25); } }
+#modales .velo { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 20px; background: rgba(0, 20, 40, .46); animation: velo-entra var(--rapido) ease-out; }
+#modales .velo.sale { opacity: 0; transition: opacity var(--rapido); }
+@keyframes velo-entra { from { opacity: 0; } }
+.dialogo { width: min(440px, 100%); background: var(--tarjeta); color: var(--texto); border: 1px solid var(--borde-suave); border-top: 4px solid var(--corinto-700); border-radius: var(--radio); box-shadow: var(--sombra-grande); padding: 22px 22px 18px; animation: dialogo-entra var(--medio) var(--curva); }
+@keyframes dialogo-entra { from { opacity: 0; transform: translateY(10px) scale(.97); } }
+.dialogo h3 { margin: 0 0 8px; font-size: 18px; color: var(--acento); }
+.dialogo p { margin: 0 0 6px; line-height: 1.45; white-space: pre-line; color: var(--texto); }
+.dialogo .botones { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.progreso { height: 10px; border-radius: 99px; background: var(--tinte-azul-2); overflow: hidden; margin: 14px 0 6px; }
+.progreso .relleno { height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--azul-600), var(--azul-400)); transition: width .25s ease-out; }
+.porcentaje { font-size: 13px; color: var(--suave); text-align: right; }
+@media (prefers-reduced-motion: reduce) { .punto-act, .icono-btn.buscando svg { animation: none; } }
