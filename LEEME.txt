@@ -1,0 +1,120 @@
+DREAM & TRAVEL - PASAPORTES  (versión 2.1, pywebview)
+=====================================================
+
+CONTENIDO
+  pasaporte.py        Programa principal (ventana pywebview)
+  escaner.py          Escáner: lee la zona MRZ (las dos líneas con <<<) y repara errores del OCR
+  web\                Interfaz (HTML, CSS, JS). fechas.js = lógica de fechas y validaciones
+  iconos\             Tres propuestas de icono (.ico y .png): A pasaporte, B tarjeta, C sello
+  Icono_Pasaporte.ico Icono en uso (propuesta A). Para cambiarlo, copie otro .ico con este nombre
+                      y reemplace también web\Icono_Pasaporte.png
+  pruebas\            Pruebas automáticas (fechas, MRZ, interfaz)
+  probar_escaner.py   Prueba el escáner con una imagen o PDF reales
+  construir.bat       Genera dist\Pasaportes.exe
+
+PROBAR SIN GENERAR EL EXE
+  pip install -r requirements.txt
+  python pasaporte.py
+
+ESCÁNER - QUÉ NECESITA
+  Una de estas dos opciones (la app usa la primera que encuentre):
+  1) Tesseract: carpeta "tesseract" junto al .exe (con tesseract.exe y tessdata\eng.traineddata),
+     o Tesseract instalado en el equipo.
+  2) OCR de Windows 10/11: se instala con pip (paquetes winrt del requirements.txt).
+     No hace falta instalar programas. Windows debe tener un idioma con OCR (inglés o español).
+
+  Si ninguno está disponible, la app lo avisa en la tarjeta "Escanear pasaporte" y todo lo demás
+  sigue funcionando de forma manual.
+
+  Para diagnosticar:  python probar_escaner.py foto_pasaporte.jpg
+
+COMO ESCANEA
+  - Pegar (Ctrl+V), arrastrar y soltar, o "Cargar imagen o PDF" (Ctrl+O).
+  - Lee la zona MRZ de la página de datos: nombre, número, nacionalidad, nacimiento y vencimiento.
+  - Verifica con los dígitos de control del pasaporte. Insignias: Verificado / Corregido: revise / Revisar.
+  - La fecha de EMISIÓN no viene en la MRZ: se busca en el resto de la página y solo se llena si
+    encaja con un pasaporte de 5 o 10 años. Si no, queda vacía para escribirla. Nunca se inventa.
+  - Todo queda editable.
+
+DISTRIBUCIÓN DE LA PANTALLA
+  1  Datos a ingresar (importancia media): cliente y las 3 fechas (emisión, vencimiento y regreso).
+  2  Opciones adicionales (menor): escáner, copiar resumen y borrar.
+  3  Resultado (el más grande): estado, días vigentes, línea de tiempo y revisión.
+
+REGLA DE VIGENCIA
+  El pasaporte debe tener MÁS de 185 días de vigencia a la fecha del REGRESO del viaje
+  (185 días o menos = necesita renovación). No hay fecha de viaje: solo se usa la de regreso.
+  Mientras falte el regreso, la app pide ingresarlo.
+  Para cambiar el mínimo: MINIMO_DIAS en web\fechas.js.
+
+CAPTURA COMPLETA  (icono de cámara arriba a la derecha, o Ctrl+Shift+S)
+  Fotografía TODA la app, no solo lo que se ve en la ventana: incluye lo que queda fuera por el scroll
+  y muestra completos los textos largos de los campos. Se guarda en Imágenes\Capturas Pasaportes
+  y también se copia al portapapeles (para pegarla en un chat o correo).
+  La app se muestra por un servidor local (http_server=True) para poder leer sus propios estilos.
+
+COLORES
+  Escalas tonales del azul 003D6B, el corinto 960018, el verde y el ámbar (variables --azul-50 ... --azul-950
+  en web\estilo.css). Modo noche con superficies más claras.
+
+
+---------------------------------------------------------------------
+ESCÁNER v2.2 - lectura mejorada (OCR)
+---------------------------------------------------------------------
+Qué cambió (archivos: escaner.py, nombres_comunes.py, requirements.txt):
+  - Endereza la foto, localiza las dos líneas de abajo (MRZ) y lee cada línea
+    por separado con varias versiones de la imagen (plana, binaria, nítida...).
+  - Vota carácter a carácter entre las lecturas y prefiere siempre la lectura
+    que cuadra los 4 dígitos de control SIN correcciones.
+  - Repara el carácter que el OCR inserta o pierde, el relleno "<<<" leído como
+    letras y los nombres con 1 letra mal (con la lista de nombres_comunes.py;
+    puede ampliarla agregando nombres y apellidos).
+  - Confianza: "alta" solo con 4/4 controles y 2 lecturas iguales; "media" 3/4;
+    el resto "baja" (la app pide revisar).
+Requisitos: numpy (pip install numpy). Para mejor precisión use Tesseract
+(carpeta "tesseract" junto a la app); el OCR de Windows también funciona pero
+las mejoras de configuración solo aplican a Tesseract.
+Banco de pruebas: python pruebas/banco_ocr.py 100 1   (cantidad, semilla)
+  Genera pasaportes SINTÉTICOS degradados y mide el acierto. No sustituye
+  probar con pasaportes reales: use probar_escaner.py con sus propias fotos.
+
+---------------------------------------------------------------------
+SI EL ESCÁNER NO LEE UN DOCUMENTO
+---------------------------------------------------------------------
+1) Ejecute:  python probar_escaner.py ruta\foto.jpg
+   Muestra qué motor usa (Tesseract u OCR de Windows), qué paquetes faltan y, si falla,
+   lo que el OCR alcanzó a ver.
+2) La app también lo dice en el recuadro rojo de "Escáner" ([Motor: ...]) y guarda un
+   registro en  %APPDATA%\DreamTravelPasaportes\escaner.log
+3) Para la mejor precisión use Tesseract (carpeta "tesseract" junto a la app, o instalado
+   en C:\Program Files\Tesseract-OCR) y  pip install pytesseract numpy
+
+Modo laboratorio (para ajustar el escáner a un motor concreto, p. ej. el OCR de Windows):
+   python probar_escaner.py ruta\foto.png --lab
+Muestra el texto crudo que devuelve el motor para la franja de abajo, a varios tamaños.
+
+
+---------------------------------------------------------------------
+INSTALAR TESSERACT (RECOMENDADO: el OCR de Windows no lee la zona MRZ)
+---------------------------------------------------------------------
+Con el OCR de Windows el escáner solo alcanza a ver los primeros dígitos y descarta lo que
+tiene muchos "<<<". Con Tesseract las lee completas (probado con pasaportes reales).
+1) Descargue el instalador de Windows (64 bits) de  https://github.com/UB-Mannheim/tesseract/wiki
+2) Instálelo con las opciones por defecto (queda en C:\Program Files\Tesseract-OCR).
+3) En la carpeta del programa:   pip install pytesseract numpy
+4) Abra la app: el escáner lo detecta solo (debe decir "Tesseract").
+Para el .exe: construir.bat copia Tesseract dentro del ejecutable automáticamente.
+
+
+ESCÁNER v2.6 - LECTURA EN DOS FASES (novedades)
+  1) Rápido: lee la franja MRZ (las dos líneas con <<<) y rellena nombre, número, vencimiento y nacionalidad.
+  2) En segundo plano (1-3 s más): lee los datos IMPRESOS del pasaporte y
+       - confirma o corrige el número de pasaporte (solo si cuadra con el dígito de control de la MRZ),
+       - completa el nombre completo (incluye "DE ..." de casada, que la MRZ recorta),
+       - detecta la fecha de emisión (si el día sale ilegible la deduce: en Guatemala vence 5 o 10 años
+         después, un día antes),
+       - corrige el vencimiento si el de la MRZ no cuadra con el dígito de control.
+     Si la MRZ no se puede leer (reflejo, recorte), arma el resultado solo con lo impreso y avisa que se revise.
+  Si usted ya editó un campo, la segunda fase NO lo pisa.
+  Pruebas: python pruebas/banco_gt.py 40 7   (pasaportes guatemaltecos sintéticos en malas condiciones)
+  Limpia la caché de WebView2 en cada arranque (evita ver una pantalla vieja tras actualizar).

@@ -1,0 +1,17 @@
+pywebview>=5.0
+pillow>=10.0
+pypdfium2>=4.30
+numpy>=1.26      # el escáner lo usa para enderezar y limpiar la imagen (sin él funciona en modo básico, menos preciso)
+pyinstaller>=6.0
+
+# Escáner: basta UNA de estas dos opciones
+# Opción 1 (recomendada en Windows 10/11, no instala programas): OCR integrado de Windows
+winrt-runtime
+winrt-Windows.Foundation
+winrt-Windows.Foundation.Collections
+winrt-Windows.Globalization
+winrt-Windows.Graphics.Imaging
+winrt-Windows.Media.Ocr
+winrt-Windows.Storage.Streams
+# Opción 2: Tesseract (también necesita el programa tesseract.exe, ver LEEME.txt)
+pytesseract

@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="es" data-tema="claro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dream &amp; Travel - Pasaportes</title>
+<link rel="icon" href="Icono_Pasaporte.png">
+<link rel="stylesheet" href="estilo.css?v=2.7">
+</head>
+<body>
+
+<!-- Esqueleto de carga inicial -->
+<div id="esqueleto-inicio" aria-hidden="true">
+  <div class="sk-cabecera"></div>
+  <div class="sk-cuerpo">
+    <div class="sk-col"><div class="sk-bloque alto"></div><div class="sk-bloque"></div></div>
+    <div class="sk-col"><div class="sk-bloque alto"></div><div class="sk-bloque"></div><div class="sk-bloque"></div></div>
+  </div>
+</div>
+
+<header class="cabecera">
+  <div class="marca">
+    <img id="logo" alt="Dream &amp; Travel">
+    <div class="marca-texto">
+      <h1>Control de pasaportes</h1>
+      <p>Vigencia de pasaportes</p>
+    </div>
+  </div>
+  <div class="cabecera-der">
+    <div class="reloj" title="Fecha y hora actuales">
+      <span class="etq">FECHA ACTUAL</span>
+      <strong id="fecha-actual">--/--/----</strong>
+      <span id="hora-actual">--:--</span>
+    </div>
+    <button class="icono-btn" id="btn-captura" type="button" title="Captura completa de la app (Ctrl+Shift+S)" aria-label="Captura completa de la app">
+      <svg viewBox="0 0 24 24"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.3a1 1 0 0 0 .8-.4l.9-1.2a1 1 0 0 1 .8-.4h3.4a1 1 0 0 1 .8.4l.9 1.2a1 1 0 0 0 .8.4h1.3A2.5 2.5 0 0 1 20 8.500v8A2.5 2.5 0 0 1 17.500 19h-11A2.5 2.5 0 0 1 4 16.500z"/><circle cx="12" cy="12.500" r="3.400"/></svg>
+    </button>
+    <button class="icono-btn" id="btn-tema" type="button" title="Modo noche" aria-label="Cambiar entre modo claro y noche">
+      <svg viewBox="0 0 24 24" class="i-luna"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a.6.6 0 0 0-.8-.7A9.5 9.5 0 1 0 20.7 15.3a.6.6 0 0 0-.7-.8Z"/></svg>
+      <svg viewBox="0 0 24 24" class="i-sol"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg>
+    </button>
+  </div>
+</header>
+
+<main class="rejilla" id="contenido">
+
+  <!-- Columna izquierda: 1 (datos) y 2 (opciones adicionales) -->
+  <section class="columna col-entrada">
+
+    <article class="tarjeta bloque-datos" id="bloque-datos" aria-label="1. Datos a ingresar">
+      <header class="bloque-cab"><span class="paso">1</span><h2>DATOS A INGRESAR</h2></header>
+
+      <div class="grupo">
+        <h3 class="subtitulo">Cliente</h3>
+        <div class="grid-cliente">
+          <div class="campo ancho" data-campo="nombre">
+            <label for="nombre">NOMBRE COMPLETO</label>
+            <span class="insignia" hidden></span>
+            <div class="entrada-caja"><input id="nombre" type="text" autocomplete="off" spellcheck="false" placeholder="Nombre y apellido"></div>
+          </div>
+          <div class="campo" data-campo="numero">
+            <label for="numero">NÚMERO DE PASAPORTE</label>
+            <span class="insignia" hidden></span>
+            <div class="entrada-caja"><input id="numero" type="text" autocomplete="off" spellcheck="false" placeholder="Opcional"></div>
+          </div>
+          <div class="campo" data-campo="nacionalidad">
+            <label for="nacionalidad">NACIONALIDAD</label>
+            <span class="insignia" hidden></span>
+            <div class="entrada-caja"><input id="nacionalidad" type="text" autocomplete="off" spellcheck="false" placeholder="Opcional"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grupo" id="tarjeta-fechas">
+        <h3 class="subtitulo">Fechas</h3>
+        <div class="grid-fechas">
+          <div class="campo" data-campo="emision">
+            <label for="emision">FECHA DE EMISIÓN</label>
+            <span class="insignia" hidden></span>
+            <div class="entrada-caja">
+              <input id="emision" class="fecha" type="text" inputmode="numeric" autocomplete="off" placeholder="dd/mm/aaaa" maxlength="10">
+              <button class="btn-cal" type="button" data-para="emision" aria-label="Abrir calendario de emisión" tabindex="-1">
+                <svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
+              </button>
+            </div>
+            <p class="mensaje" aria-live="polite"></p>
+          </div>
+          <div class="campo" data-campo="vencimiento">
+            <label for="vencimiento">FECHA DE VENCIMIENTO</label>
+            <span class="insignia" hidden></span>
+            <div class="entrada-caja">
+              <input id="vencimiento" class="fecha" type="text" inputmode="numeric" autocomplete="off" placeholder="dd/mm/aaaa" maxlength="10">
+              <button class="btn-cal" type="button" data-para="vencimiento" aria-label="Abrir calendario de vencimiento" tabindex="-1">
+                <svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
+              </button>
+            </div>
+            <p class="mensaje" aria-live="polite"></p>
+          </div>
+          <div class="campo" data-campo="regreso">
+            <label for="regreso">FECHA DE REGRESO</label>
+            <span class="insignia" hidden></span>
+            <div class="entrada-caja">
+              <input id="regreso" class="fecha" type="text" inputmode="numeric" autocomplete="off" placeholder="dd/mm/aaaa" maxlength="10">
+              <button class="btn-cal" type="button" data-para="regreso" aria-label="Abrir calendario de regreso" tabindex="-1">
+                <svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
+              </button>
+            </div>
+            <p class="mensaje" aria-live="polite"></p>
+          </div>
+        </div>
+        <p class="pista">Solo números: las diagonales se ponen solas. <kbd>↑</kbd> <kbd>↓</kbd> cambian el día (<kbd>Shift</kbd> mes). Se exigen más de 185 días de vigencia <strong>al regreso</strong>.</p>
+      </div>
+    </article>
+
+    <article class="tarjeta opciones" id="bloque-opciones" aria-label="2. Opciones adicionales">
+      <header class="bloque-cab"><span class="paso">2</span><h2>OPCIONES ADICIONALES</h2></header>
+
+      <div class="escaner" id="escaner">
+        <div class="zona-soltar" id="zona-soltar" tabindex="0" role="button" aria-label="Escanear pasaporte: pegar, soltar o cargar un archivo">
+          <div class="escaner-icono">
+            <svg viewBox="0 0 64 64" aria-hidden="true">
+              <rect x="14" y="8" width="36" height="48" rx="5" class="pp-cuerpo"/>
+              <rect x="14" y="8" width="8" height="48" rx="3" class="pp-lomo"/>
+              <circle cx="36" cy="26" r="9" class="pp-globo"/>
+              <path d="M31 26h10M36 17c3 3 3 15 0 18M36 17c-3 3-3 15 0 18" class="pp-linea"/>
+              <path d="M25 44h22M25 49h15" class="pp-linea"/>
+              <path d="M4 32h56" class="pp-laser"/>
+            </svg>
+          </div>
+          <div class="escaner-texto">
+            <h3>Escanear pasaporte</h3>
+            <p>Pegue <kbd>Ctrl</kbd>+<kbd>V</kbd>, arrastre o cargue una imagen o PDF.</p>
+          </div>
+          <div class="escaner-acciones">
+            <button class="btn primario" id="btn-pegar" type="button">
+              <svg viewBox="0 0 24 24"><path d="M9 4h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1-1ZM8 6H6a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1h-2"/></svg>
+              Pegar
+            </button>
+            <button class="btn" id="btn-cargar" type="button">
+              <svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>
+              Cargar archivo
+            </button>
+          </div>
+        </div>
+        <div class="escaner-barra" id="escaner-barra" aria-hidden="true"><span></span></div>
+        <div class="escaner-resultado" id="escaner-resultado" role="status" aria-live="polite" hidden></div>
+      </div>
+    </article>
+  </section>
+
+  <!-- Columna derecha: 3 (resultado), lo más visible -->
+  <section class="columna col-resultado" aria-label="3. Resultado">
+    <div class="panel-resultado">
+      <header class="bloque-cab"><span class="paso">3</span><h2>RESULTADO</h2></header>
+
+      <article class="estado neutro" id="estado" role="status" aria-live="polite">
+        <div class="estado-icono" id="estado-icono"></div>
+        <div class="estado-texto">
+          <span class="etq">ESTADO DEL PASAPORTE</span>
+          <strong id="estado-titulo">Complete los datos</strong>
+          <span id="estado-detalle">Ingrese emisión, vencimiento y regreso para ver el resultado.</span>
+        </div>
+      </article>
+
+      <div class="metricas">
+        <article class="metrica" id="metrica-vigentes">
+          <span class="etq">DÍAS VIGENTES</span>
+          <div class="metrica-valor"><b id="val-vigentes">0</b><span id="uni-vigentes">días vigentes</span></div>
+          <span class="metrica-sub" id="sub-vigentes">Desde la emisión hasta el vencimiento</span>
+        </article>
+        <article class="metrica" id="metrica-ref">
+          <span class="etq" id="etq-ref">DÍAS VIGENTES A LA FECHA DEL REGRESO</span>
+          <div class="metrica-valor"><b id="val-ref">0</b><span id="uni-ref">días vigentes</span></div>
+          <span class="metrica-sub" id="sub-ref">Desde el regreso hasta el vencimiento</span>
+        </article>
+      </div>
+
+      <article class="subpanel" id="tarjeta-linea">
+        <h3 class="titulo-seccion">LÍNEA DE TIEMPO</h3>
+        <div class="linea" id="linea" aria-hidden="true"><div class="linea-vacia">Aparecerá cuando haya emisión y vencimiento válidos.</div></div>
+        <ul class="leyenda" id="leyenda"></ul>
+      </article>
+
+      <article class="subpanel" id="tarjeta-avisos">
+        <h3 class="titulo-seccion">REVISIÓN</h3>
+        <ul class="avisos" id="avisos"></ul>
+      </article>
+
+      <div class="acciones acciones-resultado">
+        <button class="btn" id="btn-copiar" type="button">
+          <svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+          Copiar resultado
+        </button>
+        <button class="btn peligro" id="btn-borrar" type="button">
+          <svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>
+          Limpiar todo
+        </button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- Calendario -->
+<div class="calendario" id="calendario" role="dialog" aria-label="Calendario" hidden></div>
+
+<!-- Zona para soltar archivos -->
+<div class="soltar-velo" id="soltar-velo" aria-hidden="true">
+  <div><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg><strong>Suelte el pasaporte aquí</strong><span>Imagen o PDF</span></div>
+</div>
+
+<div id="avisos-flotantes" aria-live="polite"></div>
+
+<script src="logo.js?v=2.7"></script>
+<script src="fechas.js?v=2.7"></script>
+<script src="app.js?v=2.7"></script>
+</body>
+</html>
