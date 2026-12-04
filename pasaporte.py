@@ -23,6 +23,7 @@ T_ESCANER = time.time() - _t
 import version
 
 T_INICIO = time.time()
+MARCAS = []
 VERSION = version.VERSION
 TITULO = "Dream & Travel - Pasaportes v" + VERSION
 
@@ -290,6 +291,7 @@ def _nitidez_en_windows():
 
 
 def main():
+    MARCAS.append(("entra a main()", time.time()))
     _nitidez_en_windows()
     try:
         limpiar_cache_web()
@@ -307,7 +309,9 @@ def main():
         background_color="#EAF0FF",
     )
     api._ventana = ventana
-    ventana.events.shown += lambda: poner_icono_windows(ventana)
+    MARCAS.append(("ventana creada", time.time()))
+    ventana.events.shown += lambda: (MARCAS.append(("ventana mostrada", time.time())), poner_icono_windows(ventana))
+    ventana.events.loaded += lambda: MARCAS.append(("página cargada", time.time()))
     argumentos = {}
     if os.environ.get("PASAPORTES_PRUEBA_ARRANQUE"):  # lo usa el flujo de GitHub: la página debe cargar y cerrarse
         def prueba():
@@ -315,7 +319,8 @@ def main():
                 try:  # tiempos medidos desde que arrancó el proceso (el flujo de GitHub los publica)
                     with open(os.path.join(carpeta_datos(), "tiempos.txt"), "w", encoding="utf-8") as f:
                         f.write(f"Versión {VERSION}\nPython listo hasta interfaz cargada: {api._t_listo - T_INICIO:.2f} s\n"
-                                f"Importar escáner: {T_ESCANER:.2f} s\n")
+                                f"Importar escáner: {T_ESCANER:.2f} s\n"
+                                + "".join(f"{n}: {t - T_INICIO:.2f} s\n" for n, t in MARCAS))
                 except OSError:
                     pass
                 threading.Event().wait(3)
