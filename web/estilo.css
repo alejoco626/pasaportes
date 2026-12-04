@@ -466,3 +466,37 @@ kbd {
 .progreso .relleno { height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--azul-600), var(--azul-400)); transition: width .25s ease-out; }
 .porcentaje { font-size: 13px; color: var(--suave); text-align: right; }
 @media (prefers-reduced-motion: reduce) { .punto-act, .icono-btn.buscando svg { animation: none; } }
+
+/* ---------- Cuadros redondeados, sin bordes ni franjas de color ----------
+   Se separan del fondo con sombra suave; todo entra y reacciona con transiciones cortas. */
+:root { --radio: 20px; --radio-interno: 16px; --sombra-suave: 0 1px 2px rgba(0, 40, 80, .05), 0 6px 18px rgba(0, 40, 80, .07); }
+[data-tema="oscuro"] { --sombra-suave: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 18px rgba(0, 0, 0, .25); }
+.tarjeta, .panel-resultado, .estado, .estado.ok, .estado.error, .metrica, .subpanel, .escaner, .dialogo, .calendario, .flotante {
+  border: 0; border-top: 0;
+}
+.tarjeta { border-radius: var(--radio); }
+.bloque-datos, .opciones { border: 0; }
+.opciones { background: var(--tarjeta-2); box-shadow: var(--sombra-suave); }
+.panel-resultado { border-radius: 24px; }
+.panel-resultado::before, .cabecera::after { display: none; }
+.estado { border-radius: var(--radio-interno); box-shadow: var(--sombra-suave); }
+.metrica { border-radius: var(--radio-interno); box-shadow: var(--sombra-suave); }
+#metrica-ref, [data-tema="oscuro"] #metrica-ref { border-top: 0; }
+.subpanel { border-radius: var(--radio-interno); box-shadow: var(--sombra-suave); }
+.escaner { border-radius: var(--radio-interno); box-shadow: var(--sombra-suave); }
+.escaner-resultado, .grupo + .grupo, .acciones-resultado, .cal-pie { border-top-color: transparent; }
+.avisos li { border: 0; border-radius: 12px; }
+.chip { border: 0; }
+.dialogo { border-radius: 22px; }
+.entrada-caja { border-width: 0; box-shadow: inset 0 0 0 1.5px var(--borde-suave); border-radius: 12px; }
+.entrada-caja:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--azul-400) 35%, transparent), inset 0 0 0 1.5px var(--azul-500); }
+.btn { border: 0; border-radius: 12px; box-shadow: 0 1px 2px rgba(0, 40, 80, .12), inset 0 0 0 1px var(--borde-suave); }
+.btn.primario { box-shadow: 0 2px 6px rgba(0, 61, 107, .28); }
+.btn.peligro { box-shadow: inset 0 0 0 1.5px var(--corinto-300); }
+
+/* Animaciones rápidas y suaves */
+.tarjeta, .metrica, .estado, .subpanel, .escaner { transition: transform .18s var(--curva), box-shadow .18s var(--curva), background var(--medio); }
+.tarjeta:hover, .metrica:hover, .subpanel:hover { transform: translateY(-2px); box-shadow: var(--sombra); }
+.metrica, .subpanel, .estado { animation: entrar .26s var(--curva) both; }
+.metrica + .metrica { animation-delay: .04s; }
+.subpanel { animation-delay: .06s; }
