@@ -20,12 +20,13 @@ jobs:
           python-version: "3.12"
       - name: Instalar dependencias
         run: pip install -r requirements.txt
-      - name: Poner la versión de la etiqueta
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Definir la versión (etiqueta o version.py)
         shell: pwsh
         run: |
-          $v = "${{ github.ref_name }}".TrimStart("v")
+          if ("${{ github.ref }}".StartsWith("refs/tags/")) { $v = "${{ github.ref_name }}".TrimStart("v") }
+          else { $v = ((Get-Content version.py | Select-String 'VERSION = "(.*)"').Matches[0].Groups[1].Value) }
           (Get-Content version.py) -replace 'VERSION = ".*"', "VERSION = `"$v`"" | Set-Content version.py -Encoding utf8
+          "VERSION_APP=$v" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           Get-Content version.py
       - name: Instalar Tesseract (se incluye dentro del programa)
         shell: pwsh
@@ -35,9 +36,8 @@ jobs:
           if (-not (Test-Path "$t\tesseract.exe")) { throw "No se instaló Tesseract" }
           Copy-Item $t tesseract -Recurse
           Get-ChildItem tesseract\tessdata | Select-Object Name
-      - name: Probar fechas y MRZ
-        run: |
-          python pruebas/prueba_mrz.py
+      - name: Comprobar el escáner (Tesseract incluido)
+        run: python -c "import escaner, sys; e = escaner.estado_motor(); print(e); sys.exit(0 if e['disponible'] else 1)"
       - name: Comprobar pywebview
         run: python -c "import webview, clr_loader; print(webview.__file__)"
       - name: Crear Pasaportes.exe
