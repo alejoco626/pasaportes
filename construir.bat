@@ -12,7 +12,7 @@ if not defined TESS if exist "C:\Program Files\Tesseract-OCR\tesseract.exe" (
   set TESS=--add-data "tesseract;tesseract"
 )
 
-python -m PyInstaller --noconfirm --onefile --windowed --name "Pasaportes" %TESS% ^
+python -m PyInstaller --noconfirm --onedir --windowed --name "Pasaportes" %TESS% ^
   --icon "Icono_Pasaporte.ico" ^
   --add-data "web;web" --add-data "Icono_Pasaporte.ico;." ^
   --collect-all pypdfium2 ^
@@ -26,8 +26,8 @@ python -m PyInstaller --noconfirm --onefile --windowed --name "Pasaportes" %TESS
 if errorlevel 1 goto error
 
 echo.
-echo Listo: dist\Pasaportes.exe
-echo (Si se incluyo Tesseract, el .exe ya lo lleva dentro)
+echo Listo: dist\Pasaportes\Pasaportes.exe
+echo (Si se incluyo Tesseract, la carpeta dist\Pasaportes ya lo lleva dentro)
 pause
 exit /b 0
 

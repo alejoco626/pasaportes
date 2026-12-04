@@ -30,7 +30,7 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "escritorio"; Description: "Crear un acceso directo en el escritorio"; GroupDescription: "Accesos directos:"
 
 [Files]
-Source: "dist\Pasaportes.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "dist\Pasaportes\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\{#NombreApp}"; Filename: "{app}\Pasaportes.exe"; AppUserModelID: "DreamTravel.Pasaportes"

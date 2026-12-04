@@ -12,13 +12,17 @@ import os
 import queue
 import sys
 import threading
+import time
 
 import webview
 
 import config_app
+_t = time.time()
 import escaner
+T_ESCANER = time.time() - _t
 import version
 
+T_INICIO = time.time()
 VERSION = version.VERSION
 TITULO = "Dream & Travel - Pasaportes v" + VERSION
 
@@ -94,10 +98,13 @@ class Api:
         self._descarga = None
         self._candado = threading.Lock()
         self._listo = threading.Event()
+        self._t_listo = 0.0
 
     # ------------------------------------------------------------------ versión y actualizaciones
     def info_app(self):
         """Lo primero que pide la página: avisa que cargó y trae versión, si puede actualizarse y si viene de una actualización."""
+        if not self._listo.is_set():
+            self._t_listo = time.time()
         self._listo.set()
         import actualizador
         return {"version": VERSION, "puede_actualizar": actualizador.puede_actualizarse(),
@@ -305,6 +312,12 @@ def main():
     if os.environ.get("PASAPORTES_PRUEBA_ARRANQUE"):  # lo usa el flujo de GitHub: la página debe cargar y cerrarse
         def prueba():
             if api._listo.wait(45):
+                try:  # tiempos medidos desde que arrancó el proceso (el flujo de GitHub los publica)
+                    with open(os.path.join(carpeta_datos(), "tiempos.txt"), "w", encoding="utf-8") as f:
+                        f.write(f"Versión {VERSION}\nPython listo hasta interfaz cargada: {api._t_listo - T_INICIO:.2f} s\n"
+                                f"Importar escáner: {T_ESCANER:.2f} s\n")
+                except OSError:
+                    pass
                 threading.Event().wait(3)
             else:
                 registrar_error("Prueba de arranque: la interfaz no terminó de cargar a tiempo.")

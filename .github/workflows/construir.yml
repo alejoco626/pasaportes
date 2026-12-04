@@ -35,14 +35,17 @@ jobs:
           $t = "C:\Program Files\Tesseract-OCR"
           if (-not (Test-Path "$t\tesseract.exe")) { throw "No se instaló Tesseract" }
           Copy-Item $t tesseract -Recurse
-          Get-ChildItem tesseract\tessdata | Select-Object Name
+          # solo hace falta inglés: se quita el resto para que el programa pese y abra menos
+          Get-ChildItem tesseract\tessdata -File | Where-Object { $_.Name -ne "eng.traineddata" } | Remove-Item -Force
+          Remove-Item tesseract\doc, tesseract\*.html, tesseract\Uninstall.exe, tesseract\unins* -Recurse -Force -ErrorAction SilentlyContinue
+          "{0:N0} MB de Tesseract" -f ((Get-ChildItem tesseract -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
       - name: Comprobar el escáner (Tesseract incluido)
         run: python -c "import escaner, sys; e = escaner.estado_motor(); print(e); sys.exit(0 if e['disponible'] else 1)"
       - name: Comprobar pywebview
         run: python -c "import webview, clr_loader; print(webview.__file__)"
       - name: Crear Pasaportes.exe
         run: >
-          pyinstaller --noconfirm --onefile --windowed --name Pasaportes
+          pyinstaller --noconfirm --onedir --windowed --name Pasaportes
           --icon Icono_Pasaporte.ico
           --add-data "web;web" --add-data "Icono_Pasaporte.ico;." --add-data "tesseract;tesseract"
           --collect-all webview --collect-all clr_loader --collect-all pythonnet --collect-all pypdfium2
@@ -54,8 +57,11 @@ jobs:
         shell: pwsh
         run: |
           $env:PASAPORTES_PRUEBA_ARRANQUE = "1"
-          $p = Start-Process -FilePath dist\Pasaportes.exe -PassThru
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process -FilePath dist\Pasaportes\Pasaportes.exe -PassThru
           if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "La app no cerró sola: la interfaz no cargó" }
+          $t = Join-Path $env:APPDATA "DreamTravelPasaportes\tiempos.txt"
+          if (Test-Path $t) { Copy-Item $t tiempos.txt; Get-Content $t }
           $log = "$env:LOCALAPPDATA\DreamTravel\pasaportes_error.log"
           if (Test-Path $log) { Get-Content $log; throw "La app registró errores al arrancar" }
       - name: Crear el instalador
@@ -71,8 +77,8 @@ jobs:
         with:
           name: Pasaportes-windows
           path: |
-            dist/Pasaportes.exe
             salida/Pasaportes-Instalador.exe
+            tiempos.txt
       - name: Publicar en Releases
         shell: pwsh
         env:
@@ -81,4 +87,4 @@ jobs:
           $tag = "v$env:VERSION_APP"
           gh release view $tag 2>$null
           if ($LASTEXITCODE -ne 0) { gh release create $tag --target ${{ github.sha }} --title $tag --generate-notes }
-          gh release upload $tag dist/Pasaportes.exe salida/Pasaportes-Instalador.exe --clobber
+          gh release upload $tag salida/Pasaportes-Instalador.exe tiempos.txt --clobber
