@@ -722,6 +722,18 @@ def _numeros_posibles(texto):
     return list(dict.fromkeys(cands))
 
 
+def _largos_posibles(texto):
+    """Número impreso de 15 dígitos (pasaporte nuevo): 6 de prefijo + los 9 de la MRZ; el OCR suele partirlo con un espacio."""
+    out = []
+    for m in re.finditer(r"(?<!\d)(\d(?: ?\d){5}) ?(\d{9})(?!\d)", texto):
+        out.append(m.group(1).replace(" ", "") + m.group(2))
+    return out
+
+
+def _cui_posibles(texto):
+    return [m.group(1) for m in re.finditer(r"(?<!\d)(\d{13})(?!\d)", texto)]
+
+
 _PASADAS_VISUALES = ((0.28, 2, "bloque"), (0.20, 3, "bloque"), (0.28, 2, "columnas"))
 
 
@@ -844,8 +856,13 @@ def leer_zona_visual(img, textos=None, pistas=(), pistas_ap=(), pistas_no=()):
     elif isinstance(textos, str):
         textos = [textos]
     numeros, fechas, nac = Counter(), set(), ""
+    largos, cuis = Counter(), Counter()
     votos_ap, votos_no = Counter(), Counter()
     for t in textos:
+        for n in _largos_posibles(t):
+            largos[n] += 1
+        for c in _cui_posibles(re.sub(r"(?<=\d) (?=\d)", "", t)):
+            cuis[c] += 1
         for n in _numeros_posibles(t):
             numeros[n] += 1
         fechas |= _fechas_en_texto(t)
@@ -859,7 +876,8 @@ def leer_zona_visual(img, textos=None, pistas=(), pistas_ap=(), pistas_no=()):
                 nac = _GENTILICIOS[pal]
     # entre lecturas distintas gana la más votada y, a igualdad, la más larga (la MRZ y el OCR suelen recortar)
     mejor = lambda c: max(c, key=lambda k: (c[k], len(k))) if c else ""
-    return {"numeros": [n for n, _ in numeros.most_common()], "numeros_n": dict(numeros), "apellidos": mejor(votos_ap), "nombres": mejor(votos_no),
+    return {"numeros": [n for n, _ in numeros.most_common()], "numeros_n": dict(numeros),
+            "largos": dict(largos), "cuis": dict(cuis), "apellidos": mejor(votos_ap), "nombres": mejor(votos_no),
             "nacionalidad": nac, "fechas": fechas, "textos": textos}
 
 
@@ -979,6 +997,20 @@ def mejorar_con_zona_visual(res, vis, ctx=None):
             if len(orden) == 1 or orden[0][1] > orden[1][1]:
                 cambios["numero"] = orden[0][0]
                 cambios["numero_verificado"] = True
+    # --- pasaporte nuevo: el número impreso tiene 15 dígitos y la MRZ solo guarda los últimos 9
+    final = cambios.get("numero") or res.get("numero", "")
+    if final and (cambios.get("numero_verificado") or verificado) and vis.get("largos"):
+        cands = {l: n for l, n in vis["largos"].items() if l.endswith(final)}
+        if cands:
+            # el prefijo es "11" + los 4 últimos dígitos del DPI impreso: sirve para desempatar lecturas
+            cuis = vis.get("cuis", {})
+            def puntos(l):
+                ok = any(c[9:13] == l[2:6] for c in cuis) and l.startswith("11")
+                return (cands[l], ok)
+            mejor_largo = max(cands, key=puntos)
+            cambios["numero_mrz"] = final
+            cambios["numero"] = mejor_largo
+            cambios["numero_verificado"] = True
     # --- nombres: la zona visual trae el nombre legal completo (la MRZ lo recorta o lo lee mal)
     mrz_ap, mrz_no = res.get("apellidos", "").split(), res.get("nombres", "").split()
     mrz_tokens = mrz_ap + mrz_no
