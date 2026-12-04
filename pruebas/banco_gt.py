@@ -43,7 +43,7 @@ def caso(rng):
     ven = emi.replace(year=emi.year + anios) - dt.timedelta(days=1)
     f = lambda d: f"{d.year % 100:02d}{d.month:02d}{d.day:02d}"
     l1, l2 = linea_mrz(ap, no, doc, "GTM", f(nac), sexo, f(ven), "GTM")
-    esperado = {"nombre": (no + " " + ap_visual).strip(), "numero": doc, "nacionalidad": "Guatemala",
+    esperado = {"nombre": (no + " " + ap_visual).strip(), "numero": "110101" + doc, "nacionalidad": "Guatemala",
                 "emision": emi.strftime("%d/%m/%Y"), "vencimiento": ven.strftime("%d/%m/%Y")}
     visual = {"ap": ap_visual, "no": no, "doc": doc, "nac": nac, "emi": emi, "ven": ven, "sexo": sexo}
     return l1, l2, visual, esperado
