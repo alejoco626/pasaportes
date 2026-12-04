@@ -43,8 +43,21 @@ def carpeta_datos():
 def limpiar_cache_web():
     """Borra la caché de WebView2 (HTML/JS/CSS guardados) para que siempre cargue la interfaz actual."""
     import shutil
+    # solo se limpia cuando cambió la versión: borrarla en cada arranque obliga a WebView2 a recompilar todo (más lento)
+    marca = os.path.join(carpeta_datos(), "version_web.txt")
+    try:
+        with open(marca, encoding="utf-8") as f:
+            if f.read().strip() == VERSION:
+                return
+    except OSError:
+        pass
+    try:
+        with open(marca, "w", encoding="utf-8") as f:
+            f.write(VERSION)
+    except OSError:
+        pass
     raiz = os.path.join(carpeta_datos(), "EBWebView")
-    for sub in ("Cache", "Code Cache", "GPUCache", "Service Worker"):
+    for sub in ("Cache", "Code Cache", "Service Worker"):
         for base in (raiz, os.path.join(raiz, "Default")):
             ruta = os.path.join(base, sub)
             if os.path.isdir(ruta):
