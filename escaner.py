@@ -18,6 +18,7 @@ import itertools
 import os
 import re
 import shutil
+import tempfile
 import sys
 import time
 
@@ -1098,11 +1099,88 @@ def _buscar_tesseract():
     return None
 
 
+def _es_ascii(ruta):
+    try:
+        str(ruta).encode("ascii")
+        return True
+    except UnicodeEncodeError:
+        return False
+
+
+_ASCII = {"carpeta": False}
+
+
+def _carpeta_ascii():
+    """Carpeta de trabajo sin tildes ni eñes. Tesseract para Windows falla con "filesystem error: Cannot convert
+    character sequence" si alguna ruta que toca (temporales, datos de idioma) tiene caracteres no ASCII, como
+    pasa con usuarios de Windows llamados "Ramírez" o "Muñoz"."""
+    if _ASCII["carpeta"] is not False:
+        return _ASCII["carpeta"]
+    candidatos = []
+    if os.name == "nt":
+        for var in ("PUBLIC", "ProgramData", "SystemDrive"):
+            base = os.environ.get(var)
+            if base:
+                candidatos.append(os.path.join(base + ("\\" if var == "SystemDrive" else ""), "DreamTravelPasaportes", "ocr"))
+    candidatos.append(os.path.join(tempfile.gettempdir(), "DreamTravelPasaportes_ocr"))
+    elegida = None
+    for c in candidatos:
+        if not _es_ascii(c):
+            continue
+        try:
+            os.makedirs(c, exist_ok=True)
+            prueba = os.path.join(c, "_prueba.tmp")
+            with open(prueba, "w") as f:
+                f.write("x")
+            os.remove(prueba)
+            elegida = c
+            break
+        except OSError:
+            continue
+    if elegida is None and os.name == "nt":  # último recurso: nombre corto 8.3 de la carpeta temporal
+        try:
+            import ctypes
+            buf = ctypes.create_unicode_buffer(520)
+            if ctypes.windll.kernel32.GetShortPathNameW(tempfile.gettempdir(), buf, 520) and _es_ascii(buf.value):
+                elegida = buf.value
+        except Exception:
+            pass
+    _ASCII["carpeta"] = elegida
+    return elegida
+
+
+def _tessdata_ascii(carpeta_datos):
+    """Ruta de tessdata sin caracteres raros: si la original los tiene, se copia el idioma a la carpeta ASCII."""
+    if _es_ascii(carpeta_datos):
+        return carpeta_datos
+    base = _carpeta_ascii()
+    if not base:
+        return carpeta_datos
+    destino = os.path.join(base, "tessdata")
+    try:
+        os.makedirs(destino, exist_ok=True)
+        for nombre in ("eng.traineddata",):
+            origen = os.path.join(carpeta_datos, nombre)
+            copia = os.path.join(destino, nombre)
+            if os.path.isfile(origen) and (not os.path.isfile(copia) or os.path.getsize(copia) != os.path.getsize(origen)):
+                shutil.copyfile(origen, copia)
+        if os.path.isfile(os.path.join(destino, "eng.traineddata")):
+            return destino
+    except OSError:
+        pass
+    return carpeta_datos
+
+
 def _ocr_tesseract(img, modo):
     import pytesseract
     pytesseract.pytesseract.tesseract_cmd = _buscar_tesseract()
+    trabajo = _carpeta_ascii()
+    if trabajo:  # los archivos temporales que crea pytesseract van a una carpeta sin tildes
+        tempfile.tempdir = trabajo
+        os.environ["TMP"] = os.environ["TEMP"] = trabajo
     carpeta_datos = os.path.join(os.path.dirname(pytesseract.pytesseract.tesseract_cmd), "tessdata")
     if os.path.isdir(carpeta_datos):
+        carpeta_datos = _tessdata_ascii(carpeta_datos)
         # Por variable de entorno y no con --tessdata-dir: pytesseract en Windows no quita las comillas
         # de la ruta y fallaba con carpetas con espacios (p. ej. "ALEJANDRO CARRILLO").
         os.environ["TESSDATA_PREFIX"] = carpeta_datos
