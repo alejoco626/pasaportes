@@ -38,6 +38,8 @@ jobs:
           # solo hace falta inglés: se quita el resto para que el programa pese y abra menos
           Get-ChildItem tesseract\tessdata -File | Where-Object { $_.Name -ne "eng.traineddata" } | Remove-Item -Force
           Remove-Item tesseract\doc, tesseract\*.html, tesseract\Uninstall.exe, tesseract\unins* -Recurse -Force -ErrorAction SilentlyContinue
+          # runtime de Visual C++ junto a tesseract.exe: en un Windows sin él, el escáner no arrancaría
+          foreach ($d in "vcruntime140.dll","vcruntime140_1.dll","msvcp140.dll","msvcp140_1.dll","concrt140.dll") { if (Test-Path "C:\Windows\System32\$d") { Copy-Item "C:\Windows\System32\$d" tesseract\ -Force } }
           "{0:N0} MB de Tesseract" -f ((Get-ChildItem tesseract -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
       - name: Comprobar el escáner (Tesseract incluido)
         run: python -c "import escaner, sys; e = escaner.estado_motor(); print(e); sys.exit(0 if e['disponible'] else 1)"

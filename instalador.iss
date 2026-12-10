@@ -21,7 +21,9 @@ SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
 RestartApplications=no
+ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0
 
 [Languages]
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
@@ -37,6 +39,9 @@ Name: "{autoprograms}\{#NombreApp}"; Filename: "{app}\Pasaportes.exe"; AppUserMo
 Name: "{autodesktop}\{#NombreApp}"; Filename: "{app}\Pasaportes.exe"; AppUserModelID: "DreamTravel.Pasaportes"; Tasks: escritorio
 
 [Run]
+; La ventana de la app usa WebView2 (ya viene en Windows 11 y en casi todo Windows 10). Si falta, se descarga e instala.
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""[Net.ServicePointManager]::SecurityProtocol = 'Tls12'; Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile '{tmp}\wv2.exe'"""; StatusMsg: "Descargando Microsoft WebView2 (necesario para la ventana)..."; Flags: runhidden waituntilterminated; Check: FaltaWebView2
+Filename: "{tmp}\wv2.exe"; Parameters: "/silent /install"; StatusMsg: "Instalando Microsoft WebView2..."; Flags: waituntilterminated; Check: FaltaWebView2
 ; Instalación normal: ofrece abrir la app.
 Filename: "{app}\Pasaportes.exe"; Description: "Abrir {#NombreApp} ahora"; Flags: nowait postinstall skipifsilent
 ; Actualización automática (silenciosa): reabre la app y le avisa para que muestre las novedades.
@@ -45,6 +50,15 @@ Filename: "{app}\Pasaportes.exe"; Parameters: "--actualizado"; Flags: nowait ski
 [Code]
 function SetEnvironmentVariable(lpName, lpValue: String): Boolean;
   external 'SetEnvironmentVariableW@kernel32.dll stdcall';
+
+function FaltaWebView2(): Boolean;
+var
+  Version: String;
+begin
+  Result := True;
+  if RegQueryStringValue(HKLM32, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Version) and (Version <> '') and (Version <> '0.0.0.0') then Result := False
+  else if RegQueryStringValue(HKCU, 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Version) and (Version <> '') and (Version <> '0.0.0.0') then Result := False;
+end;
 
 function InitializeSetup(): Boolean;
 begin

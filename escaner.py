@@ -910,6 +910,19 @@ def emision_desde_visual(vis, vencimiento_txt, nacimiento_txt):
     return None
 
 
+def emision_deducida(vencimiento_txt):
+    """Último recurso cuando la emisión impresa no se pudo leer: el pasaporte vigente de Guatemala dura 5 años
+    y vence un día antes del aniversario de la emisión. Siempre se avisa a la persona para que lo verifique."""
+    venc = _a_fecha(vencimiento_txt)
+    if not venc:
+        return None
+    try:
+        base = venc.replace(year=venc.year - 5) + dt.timedelta(days=1)
+    except ValueError:
+        base = venc.replace(year=venc.year - 5, day=28) + dt.timedelta(days=1)
+    return _fmt(base)
+
+
 def _lev(a, b):
     """Distancia de edición (inserciones, borrados y cambios)."""
     ant = list(range(len(b) + 1))
@@ -997,20 +1010,37 @@ def mejorar_con_zona_visual(res, vis, ctx=None):
             if len(orden) == 1 or orden[0][1] > orden[1][1]:
                 cambios["numero"] = orden[0][0]
                 cambios["numero_verificado"] = True
-    # --- pasaporte nuevo: el número impreso tiene 15 dígitos y la MRZ solo guarda los últimos 9
+    # --- pasaporte nuevo: el número impreso tiene 15 dígitos = "11" + 4 últimos del DPI + los 9 de la MRZ.
+    # El OCR suele errar justo en esos 6 dígitos, así que se validan contra el DPI impreso (cuyos 9 primeros dígitos
+    # son el número de la MRZ) y, si hace falta, se arman con él.
     final = cambios.get("numero") or res.get("numero", "")
-    if final and (cambios.get("numero_verificado") or verificado) and vis.get("largos"):
-        cands = {l: n for l, n in vis["largos"].items() if l.endswith(final)}
-        if cands:
-            # el prefijo es "11" + los 4 últimos dígitos del DPI impreso: sirve para desempatar lecturas
-            cuis = vis.get("cuis", {})
-            def puntos(l):
-                ok = any(c[9:13] == l[2:6] for c in cuis) and l.startswith("11")
-                return (cands[l], ok)
-            mejor_largo = max(cands, key=puntos)
+    if final and (cambios.get("numero_verificado") or verificado) and len(final) == 9:
+        def parecido(c):  # DPI leído con a lo sumo 1 dígito dudoso en sus 9 primeros
+            return sum(x != y for x, y in zip(c[:9], final)) <= 1
+        cuis = vis.get("cuis", {})
+        fiables = sorted((c for c in cuis if parecido(c)), key=lambda c: (-cuis[c], c[:9] != final))
+        cuatro = [c[9:13] for c in fiables]
+        cands = {l: n for l, n in vis.get("largos", {}).items() if l.endswith(final)}
+        elegido, nota = None, ""
+        buenos = [l for l in cands if l[2:6] in cuatro and l.startswith("11")]
+        if buenos:
+            elegido = max(buenos, key=lambda l: cands[l])
+        elif cuatro:
+            elegido, nota = "11" + cuatro[0] + final, "Prefijo armado con el DPI: verifique"
+        elif cands:
+            propio = [l for l in cands if l.startswith("11")]
+            if propio:
+                elegido = max(propio, key=lambda l: cands[l])
+            else:  # los dos primeros dígitos son siempre "11" en los pasaportes vistos: se corrige el que el OCR confundió
+                mejor = max(cands, key=lambda l: cands[l])
+                elegido = "11" + mejor[2:]
+            nota = "Prefijo sin comprobar: verifique"
+        if elegido:
             cambios["numero_mrz"] = final
-            cambios["numero"] = mejor_largo
-            cambios["numero_verificado"] = True
+            cambios["numero"] = elegido
+            cambios["numero_verificado"] = not nota
+            if nota:
+                cambios["numero_nota"] = nota
     # --- nombres: la zona visual trae el nombre legal completo (la MRZ lo recorta o lo lee mal)
     mrz_ap, mrz_no = res.get("apellidos", "").split(), res.get("nombres", "").split()
     mrz_tokens = mrz_ap + mrz_no
@@ -1368,7 +1398,23 @@ def _mejor_resultado(resultados):
     elegido["_docs"] = [(r.get("_doc_parcial") or r.get("numero", ""), r.get("_c1", "")) for r in resultados]
     elegido.pop("_l1", None); elegido.pop("_l2", None)
     elegido["coinciden"] = sum(1 for r in grupo if (r["apellidos"], r["nombres"]) == nombres)
+    _consenso_documento(elegido)
     return elegido
+
+
+def _consenso_documento(elegido):
+    """Una lectura 'cuadrada' por casualidad (1 de cada 10 pasa el control) no debe ganarle a un número que la
+    mayoría de lecturas repite y cuyo propio dígito de control es válido."""
+    from collections import Counter
+    pares = Counter((d, c) for d, c in elegido.get("_docs", [])
+                    if len(d) == 9 and len(c) == 1 and str(digito_control(d)) == c)
+    if not pares:
+        return
+    (doc, c), n = pares.most_common(1)[0]
+    propio = pares.get((elegido["numero"], elegido.get("_c1", "")), 0)
+    if doc != elegido["numero"] and n >= 3 and n >= 2 * propio + 1:
+        elegido["numero"], elegido["_c1"] = doc, c
+        elegido["_doc_parcial"] = ""
 
 
 def _acuerdo(resultados):
@@ -1622,6 +1668,10 @@ def escanear(datos, nombre="", al_parcial=None):
                 vis = leer_zona_visual(pagina_ok, pistas=p_ap + p_no, pistas_ap=p_ap, pistas_no=p_no)
                 salida.update(mejorar_con_zona_visual(resultado, vis, ctx))
                 salida["emision"] = emision_desde_visual(vis, resultado["vencimiento"], resultado["nacimiento"])
+                if not salida["emision"]:
+                    salida["emision"] = emision_deducida(resultado["vencimiento"])
+                    if salida["emision"]:
+                        salida["emision_nota"] = "Deducida (5 años): verifique"
             except Exception:
                 pass
             al_parcial(salida)

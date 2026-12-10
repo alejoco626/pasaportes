@@ -413,7 +413,7 @@
     var notas = [];
     function sinTocar(id) { return el[id].value === (valoresEscaneo[id] || '') || !el[id].value; }
     if (d.numero && sinTocar('numero')) {
-      campoSet('numero', d.numero, d.numero_verificado ? 'ok' : 'revisar', d.numero_verificado ? 'Verificado con la zona visual' : 'Revisar');
+      campoSet('numero', d.numero, d.numero_verificado ? 'ok' : 'revisar', d.numero_verificado ? 'Verificado con la zona visual' : (d.numero_nota || 'Revisar'));
       notas.push('Número ' + (d.numero_verificado ? '✓' : '⚠') + ' (zona visual)');
     } else if (d.numero_verificado) { notas.push('Número confirmado con la zona visual'); }
     if (d.nombre_completo && sinTocar('nombre')) {
@@ -432,7 +432,7 @@
     caja('emision').classList.remove('cargando');
     if (d && (d.numero || d.nombre_completo || d.nacionalidad_nombre || d.numero_verificado)) aplicarVisual(d);
     if (d && d.emision) {
-      el.emision.value = d.emision; ponerInsignia('emision', 'revisar', 'Detectada: verifique'); destello('emision'); recalcular();
+      el.emision.value = d.emision; ponerInsignia('emision', 'revisar', d.emision_nota || 'Detectada: verifique'); destello('emision'); recalcular();
     } else if (!el.emision.value) {
       var r = $('#escaner-resultado');
       if (!r.hidden && !r.classList.contains('error')) {
