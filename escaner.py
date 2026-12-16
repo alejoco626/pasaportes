@@ -605,6 +605,7 @@ _RE_TEXTO = re.compile(
     r"(\d{1,2})\s*[\/\-\.]?\s*([A-ZÁÉ]{3,4})(?:\s*\/\s*[A-Z]{3,4})?\s*[\/\-\.]?\s*(\d{4})", re.I)
 _RE_TEXTO2 = re.compile(r"(\d{1,2})\s*([A-ZÁÉ]{3,4})\s*/\s*[A-ZÁÉ]{3,4}\s*(\d{2})(?!\d)", re.I)
 _RE_NUM = re.compile(r"(\d{1,2})\s*[\/\-\.]\s*(\d{1,2})\s*[\/\-\.]\s*(\d{4})")
+_RE_NUM_ESP = re.compile(r"(?<!\d)(\d{2}) ([0-9OQ]{2}) (\d{4})(?!\d)")   # pasaporte español: "17 07 2019"
 
 
 _TODOS_MESES = list(MESES)
@@ -643,6 +644,11 @@ def _fechas_en_texto(texto):
     for d, m, a in _RE_NUM.findall(texto):
         try:
             fechas.add(dt.date(int(a), int(m), int(d)))
+        except ValueError:
+            pass
+    for d, m, a in _RE_NUM_ESP.findall(texto):
+        try:
+            fechas.add(dt.date(int(a), int(m.replace("O", "0").replace("Q", "0")), int(d)))
         except ValueError:
             pass
     return fechas
@@ -955,7 +961,7 @@ def _token_bueno(t):
     return t in _PARTICULAS or (len(t) >= 3 and re.search(r"[AEIOUY]", t) is not None)
 
 
-def _fusionar_campo(m, v):
+def _fusionar_campo(m, v, textos=()):
     """Combina las palabras de la MRZ (m) y de la zona visual (v) para un mismo campo (apellidos o nombres).
 
     La MRZ recorta nombres largos y no trae el apellido de casada; el OCR visual a veces se come palabras.
@@ -974,10 +980,17 @@ def _fusionar_campo(m, v):
     else:
         return list(v)
     # palabra por palabra: la más larga (el OCR pierde letras con más frecuencia de las que inventa)
+    def votos(palabra):
+        return sum(1 for tx in textos if re.search(r"(?<![A-ZÁÉÍÓÚÑ])" + re.escape(palabra) + r"(?![A-ZÁÉÍÓÚÑ])", tx))
     out = []
     for t in base:
         x = busca(t, otra)
-        out.append(x if x and len(x) > len(t) and _token_bueno(x) else t)
+        if x and len(x) > len(t) and _token_bueno(x):
+            out.append(x)
+        elif x and x != t and len(x) == len(t) and _token_bueno(x) and votos(x) >= 3 and votos(t) == 0:
+            out.append(x)   # la MRZ confundió una letra (X/J, B/8...) y el texto impreso lo repite en varias lecturas
+        else:
+            out.append(t)
     return out
 
 
@@ -1049,7 +1062,7 @@ def mejorar_con_zona_visual(res, vis, ctx=None):
     if vis_ap or vis_no:
         todo = vis_ap + vis_no
         if not mrz_tokens or _nombre_coincide(mrz_tokens, todo) >= 0.5 or not (mrz_ap and mrz_no):
-            ap_f, no_f = _fusionar_campo(mrz_ap, vis_ap), _fusionar_campo(mrz_no, vis_no)
+            ap_f, no_f = _fusionar_campo(mrz_ap, vis_ap, vis.get('textos', ())), _fusionar_campo(mrz_no, vis_no, vis.get('textos', ()))
             nuevo = " ".join(no_f + ap_f)
             if nuevo and nuevo != res.get("nombre_completo"):
                 cambios["apellidos"], cambios["nombres"] = " ".join(ap_f), " ".join(no_f)
@@ -1362,8 +1375,15 @@ def _enderezar(g):
 
 
 def _localizar_mrz(g):
-    """Busca las dos líneas MRZ por su densidad de tinta.
-    Devuelve (arriba, abajo, izquierda, derecha) en fracción de la imagen, o None."""
+    """Mejor candidata de las dos líneas MRZ: (arriba, abajo, izquierda, derecha, corte) en fracción, o None."""
+    todas = _localizar_mrz_todas(g)
+    return todas[0] if todas else None
+
+
+def _localizar_mrz_todas(g, maximo=3):
+    """Busca las dos líneas MRZ por su densidad de tinta y devuelve varias candidatas, de la más probable a la menos.
+    Las fotos de pasaportes suelen traer bordes oscuros (mesa, pliegue, sombra) por debajo de la MRZ que parecen
+    una línea de texto: por eso no basta con quedarse con la última franja."""
     ancho = 900
     p = g.resize((ancho, max(1, int(g.height * ancho / g.width))), Image.BILINEAR)
     plano, _ = _fondo_plano(p, 22)
@@ -1371,7 +1391,7 @@ def _localizar_mrz(g):
     zona = plano[int(h * 0.4):]
     mediana, oscuro = float(np.median(zona)), float(np.percentile(zona, 1.0))
     if mediana - oscuro < 25:  # sin contraste suficiente
-        return None
+        return []
     tinta = plano < (mediana - 0.45 * (mediana - oscuro))
     k = 9
     cs = np.cumsum(tinta, axis=1, dtype=np.int32)
@@ -1379,7 +1399,7 @@ def _localizar_mrz(g):
     dens = ventana.mean(axis=1)
     dens = np.convolve(dens, np.ones(3) / 3, mode="same")
     if not (dens > 0.05).any():
-        return None
+        return []
     umbral = max(0.18, 0.5 * float(np.percentile(dens[dens > 0.05], 95)))
     filas = dens >= umbral
     runs, ini, hueco = [], None, 0
@@ -1397,24 +1417,48 @@ def _localizar_mrz(g):
         runs.append((ini, h - 1))
     runs = [r for r in runs if (r[1] - r[0]) >= max(5, h * 0.005)]
     if not runs:
-        return None
-    ultimo = runs[-1]
-    alto_linea = ultimo[1] - ultimo[0] + 1
-    inicio, corte = ultimo[0], None
-    if len(runs) >= 2 and (ultimo[0] - runs[-2][1]) < alto_linea * 2.2:
-        inicio = runs[-2][0]
-        corte = (runs[-2][1] + ultimo[0]) / 2.0
-    margen = int(alto_linea * 0.9) + 4
-    arriba, abajo = max(0, inicio - margen), min(h, ultimo[1] + margen)
-    if abajo - arriba < 12:
-        return None
-    corte_rel = None if corte is None else (corte - arriba) / float(abajo - arriba)
-    columnas = np.where(tinta[inicio:ultimo[1] + 1].any(axis=0))[0]
-    if len(columnas) < 20:
-        return None
-    pad = int(alto_linea * 1.5)
-    izq, der = max(0, columnas[0] - pad), min(w, columnas[-1] + pad)
-    return arriba / h, abajo / h, izq / w, der / w, corte_rel
+        return []
+
+    def construir(j, emparejar):
+        ultimo = runs[j]
+        alto_linea = ultimo[1] - ultimo[0] + 1
+        inicio, corte = ultimo[0], None
+        if emparejar and j >= 1 and (ultimo[0] - runs[j - 1][1]) < alto_linea * 2.2:
+            inicio = runs[j - 1][0]
+            corte = (runs[j - 1][1] + ultimo[0]) / 2.0
+        margen = int(alto_linea * 0.9) + 4
+        arriba, abajo = max(0, inicio - margen), min(h, ultimo[1] + margen)
+        if abajo - arriba < 12:
+            return None
+        corte_rel = None if corte is None else (corte - arriba) / float(abajo - arriba)
+        columnas = np.where(tinta[inicio:ultimo[1] + 1].any(axis=0))[0]
+        if len(columnas) < 20:
+            return None
+        ancho_tinta = (columnas[-1] - columnas[0]) / float(w)
+        pad = int(alto_linea * 1.5)
+        izq, der = max(0, columnas[0] - pad), min(w, columnas[-1] + pad)
+        # puntaje: dos líneas parejas y anchas son MRZ; una franja pegada al borde inferior suele ser un borde oscuro
+        pegada = ultimo[1] >= h - 3
+        puntaje = (2.0 if corte is not None else 0.0) + ancho_tinta - (1.5 if pegada else 0.0)
+        if corte is not None:
+            a1 = runs[j - 1][1] - runs[j - 1][0] + 1
+            if max(a1, alto_linea) > 1.8 * min(a1, alto_linea):
+                puntaje -= 1.0
+        return puntaje, (arriba / h, abajo / h, izq / w, der / w, corte_rel)
+
+    candidatas = []
+    for j in range(len(runs) - 1, max(-1, len(runs) - 5), -1):
+        c = construir(j, True)
+        if c:
+            candidatas.append(c)
+    candidatas.sort(key=lambda c: -c[0])
+    salida = []
+    for _, loc in candidatas:  # sin repetir zonas casi iguales
+        if all(abs(loc[0] - o[0]) > 0.03 or abs(loc[1] - o[1]) > 0.03 for o in salida):
+            salida.append(loc)
+        if len(salida) >= maximo:
+            break
+    return salida
 
 
 def _variantes(g, ancho):
@@ -1599,11 +1643,11 @@ def leer_mrz_pagina(img):
     g = _enderezar(g)
 
     zonas = []
-    loc = _localizar_mrz(g)
-    if loc:
-        # el OCR de Windows lee mejor con letras más pequeñas; Tesseract con más grandes
-        anchos = (1100, 700, 1800) if estado_motor()["motor"] == "windows" else (1800, 1100, 700)
-        for ancho_z in anchos:
+    locs = _localizar_mrz_todas(g)
+    # el OCR de Windows lee mejor con letras más pequeñas; Tesseract con más grandes
+    anchos = (1100, 700, 1800) if estado_motor()["motor"] == "windows" else (1800, 1100, 700)
+    for n, loc in enumerate(locs):
+        for ancho_z in (anchos if n == 0 else anchos[:1]):
             zonas.append((loc[0], loc[1], ancho_z, loc[2], loc[3], loc[4]))
     zonas += [(0.60, 1.0, 1800, 0.0, 1.0, None), (0.35, 1.0, 2000, 0.0, 1.0, None), (0.0, 1.0, 2400, 0.0, 1.0, None)]
 
@@ -1746,7 +1790,7 @@ def escanear(datos, nombre="", al_parcial=None):
                 vis = leer_zona_visual(pagina_ok, pistas=p_ap + p_no, pistas_ap=p_ap, pistas_no=p_no)
                 salida.update(mejorar_con_zona_visual(resultado, vis, ctx))
                 salida["emision"] = emision_desde_visual(vis, resultado["vencimiento"], resultado["nacimiento"])
-                if not salida["emision"]:
+                if not salida["emision"] and "GTM" in (resultado.get("pais_emisor"), resultado.get("nacionalidad")):
                     salida["emision"] = emision_deducida(resultado["vencimiento"])
                     if salida["emision"]:
                         salida["emision_nota"] = "Deducida (5 años): verifique"
