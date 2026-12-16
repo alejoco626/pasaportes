@@ -753,11 +753,13 @@ def _binaria_local(zona):
     return Image.fromarray(np.where(a > fondo - 14, 255, 0).astype(np.uint8))
 
 
-def _zona_visual_textos(img, pasadas=_PASADAS_VISUALES, variante="normal"):
+def _zona_visual_textos(img, pasadas=_PASADAS_VISUALES, variante="normal", limite=None):
     """OCR de la zona de datos (sin la MRZ), ampliada y en varias pasadas: lo que una no lee, otra sí."""
     g = ImageOps.grayscale(img)
     textos = []
     for x0, esc, modo in pasadas:
+        if limite is not None and time.perf_counter() > limite:
+            break   # segundo plano con tope de tiempo: mejor lo que ya se leyó que hacer esperar
         zona = g.crop((int(g.width * x0), int(g.height * 0.04), g.width, int(g.height * 0.66)))
         esc = max(1, min(esc, int(3200 / max(zona.width, 1))))
         zona = zona.resize((zona.width * esc, zona.height * esc), Image.LANCZOS)
@@ -850,8 +852,9 @@ def _nombres_de_texto(texto, pistas=(), pistas_ap=(), pistas_no=()):
 def leer_zona_visual(img, textos=None, pistas=(), pistas_ap=(), pistas_no=()):
     """Datos impresos: {numeros, apellidos, nombres, nacionalidad, fechas, textos}. Todo opcional."""
     from collections import Counter
+    limite = time.perf_counter() + _PRESUPUESTO_VISUAL_SEG
     if textos is None:
-        textos = _zona_visual_textos(img)
+        textos = _zona_visual_textos(img, limite=limite)
         # fotos malas: si falta algo importante se repite con la imagen realzada / en blanco y negro local
         for variante, pas in (("agudo", ((0.28, 3, "bloque"),)), ("binaria", ((0.28, 2, "bloque"), (0.22, 3, "columnas")))):
             ap0, no0 = zip(*[_nombres_de_texto(t, pistas) for t in textos]) if textos else ((), ())
@@ -859,15 +862,19 @@ def leer_zona_visual(img, textos=None, pistas=(), pistas_ap=(), pistas_no=()):
                      or len(set().union(*[_fechas_en_texto(t) for t in textos])) < 3)
             if not falta:
                 break
-            textos += _zona_visual_textos(img, pas, variante)
+            textos += _zona_visual_textos(img, pas, variante, limite=limite)
     elif isinstance(textos, str):
         textos = [textos]
     numeros, fechas, nac = Counter(), set(), ""
-    largos, cuis = Counter(), Counter()
+    largos, cuis, alfa = Counter(), Counter(), Counter()
     votos_ap, votos_no = Counter(), Counter()
     for t in textos:
         for n in _largos_posibles(t):
             largos[n] += 1
+        for m in re.finditer(r"(?<![A-Z0-9])([A-Z0-9]{9})(?![A-Z0-9])", t.upper()):
+            tk = m.group(1)
+            if sum(c.isalpha() for c in tk) >= 1 and sum(c.isdigit() for c in tk) >= 2:
+                alfa[tk] += 1
         for c in _cui_posibles(re.sub(r"(?<=\d) (?=\d)", "", t)):
             cuis[c] += 1
         for n in _numeros_posibles(t):
@@ -884,7 +891,7 @@ def leer_zona_visual(img, textos=None, pistas=(), pistas_ap=(), pistas_no=()):
     # entre lecturas distintas gana la más votada y, a igualdad, la más larga (la MRZ y el OCR suelen recortar)
     mejor = lambda c: max(c, key=lambda k: (c[k], len(k))) if c else ""
     return {"numeros": [n for n, _ in numeros.most_common()], "numeros_n": dict(numeros),
-            "largos": dict(largos), "cuis": dict(cuis), "apellidos": mejor(votos_ap), "nombres": mejor(votos_no),
+            "largos": dict(largos), "cuis": dict(cuis), "alfa": dict(alfa), "apellidos": mejor(votos_ap), "nombres": mejor(votos_no),
             "nacionalidad": nac, "fechas": fechas, "textos": textos}
 
 
@@ -1024,6 +1031,23 @@ def mejorar_con_zona_visual(res, vis, ctx=None):
             if len(orden) == 1 or orden[0][1] > orden[1][1]:
                 cambios["numero"] = orden[0][0]
                 cambios["numero_verificado"] = True
+    # --- número con letras (p. ej. XDD381123): el dígito de control lo pasa un número falso 1 de cada 10 veces y el
+    #     OCR confunde D/O, 1/I, 8/S...; si el número impreso (repetido en varias pasadas) también cumple el
+    #     dígito de control y se parece a lo que se leyó en la MRZ, es el bueno.
+    actual = cambios.get("numero") or res.get("numero", "")
+    if c1.isdigit() and vis.get("alfa"):
+        docs_mrz = [d for d, _ in (ctx.get("docs") or [])] + [actual]
+        buenos = []
+        for tk, n in vis["alfa"].items():
+            if n < 3 or tk == actual or digito_control(tk) != int(c1):
+                continue
+            sim = max((sum(a == b for a, b in zip(tk, (d + "<" * 9)[:9])) for d in docs_mrz), default=0)
+            if sim >= 2:
+                buenos.append((n, sim, tk))
+        if buenos:
+            cambios["numero"] = max(buenos)[2]
+            cambios["numero_verificado"] = True
+            cambios["numero_corregido_visual"] = True
     # --- pasaporte nuevo: el número impreso tiene 15 dígitos = "11" + 4 últimos del DPI + los 9 de la MRZ.
     # El OCR suele errar justo en esos 6 dígitos, así que se validan contra el DPI impreso (cuyos 9 primeros dígitos
     # son el número de la MRZ) y, si hace falta, se arman con él.
@@ -1358,11 +1382,20 @@ def _angulo_texto(g):
         v = nitidez(float(ang))
         if v > mejor:
             mejor, ang_mejor = v, float(ang)
-    for ang in np.arange(ang_mejor - 1.25, ang_mejor + 1.26, 0.25):
+    if base > 0 and mejor < base * 1.12:
+        # fotos muy inclinadas (hasta ~35°): barrido grueso; se exige una mejora mayor para no inventar giros
+        for ang in np.arange(-36.0, 36.1, 3.0):
+            v = nitidez(float(ang))
+            if v > mejor * 1.08:
+                mejor, ang_mejor = v, float(ang)
+        if abs(ang_mejor) > 8.5 and mejor < base * 1.3:
+            return 0.0
+    paso = 1.25 if abs(ang_mejor) <= 8.5 else 2.5
+    for ang in np.arange(ang_mejor - paso, ang_mejor + paso + 0.01, 0.25 if paso < 2 else 0.5):
         v = nitidez(float(ang))
         if v > mejor:
             mejor, ang_mejor = v, float(ang)
-    if base <= 0 or mejor < base * 1.12 or abs(ang_mejor) < 0.4 or abs(ang_mejor) > 8.5:
+    if base <= 0 or mejor < base * 1.12 or abs(ang_mejor) < 0.4 or abs(ang_mejor) > 38:
         return 0.0
     return ang_mejor
 
@@ -1521,6 +1554,15 @@ def _mejor_resultado(resultados):
     elegido.pop("_l1", None); elegido.pop("_l2", None)
     elegido["coinciden"] = sum(1 for r in grupo if (r["apellidos"], r["nombres"]) == nombres)
     _consenso_documento(elegido)
+    ver = elegido.get("verificacion") or {}
+    if ver.get("numero") and sum(bool(ver.get(k)) for k in ("nacimiento", "vencimiento", "compuesto")) < 2:
+        # el control del número lo pasa un número falso 1 de cada 10 veces: sin apoyo de las demás líneas no se da por bueno
+        ver["numero"] = False
+        elegido["numero_aislado"] = True
+    elif ver.get("numero") and sum(c in "OISZBTGDLQ" for c in elegido.get("numero", "")) >= 4:
+        # un número casi todo de letras que parecen dígitos (XOOISTIZI) es una lectura de dígitos confundidos con letras
+        ver["numero"] = False
+        elegido["numero_aislado"] = True
     return elegido
 
 
@@ -1560,6 +1602,7 @@ def _acuerdo(resultados):
 
 
 _PRESUPUESTO_SEG = 7.0
+_PRESUPUESTO_VISUAL_SEG = 12.0   # tope de la lectura en segundo plano (zona visual)
 LOG_RUTA = None   # la app lo fija a %APPDATA%\\DreamTravelPasaportes\\escaner.log
 _DIAG = {"errores": [], "texto": []}
 
@@ -1746,6 +1789,22 @@ def escanear(datos, nombre="", al_parcial=None):
             resultado, pagina_ok = res, pag
         if resultado and resultado["puntaje"] >= 3:
             break
+    if not resultado or resultado["puntaje"] < 3:
+        # foto de lado o al revés: se prueba girar la imagen (solo si en esa orientación se ve una franja MRZ)
+        for pag in paginas[:2]:
+            for rot in (180, 90, 270):
+                try:
+                    pr = pag.rotate(rot, expand=True)
+                    if not _localizar_mrz_todas(ImageOps.grayscale(pr).resize((900, max(1, int(pr.height * 900 / pr.width))))):
+                        continue
+                    res = leer_mrz_pagina(pr)
+                except Exception:
+                    res = None
+                if res and res["puntaje"] >= 3 and (resultado is None or res["puntaje"] > resultado["puntaje"]):
+                    resultado, pagina_ok = res, pr
+                    break
+            if resultado and resultado["puntaje"] >= 3:
+                break
     if not resultado:
         try:
             resultado = resultado_solo_visual(pagina_ok or paginas[0])
