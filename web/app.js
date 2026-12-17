@@ -377,9 +377,25 @@
   }
   function escapar(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 
+  function aplicarDpi(r) {
+    campoSet('nombre', r.nombre_completo, 'scan', 'Escaneado');
+    campoSet('numero', r.numero, r.numero_nota ? 'revisar' : 'scan', r.numero_nota ? 'Revisar' : 'CUI del DPI');
+    valoresEscaneo = { nombre: el.nombre.value, numero: el.numero.value, nacionalidad: '' };
+    campoSet('nacionalidad', r.nacionalidad_nombre || r.nacionalidad, 'scan', 'Escaneado');
+    valoresEscaneo.nacionalidad = el.nacionalidad.value;
+    var chips = chip('DPI leído en ' + r.segundos + ' s', 'ok') + chip(r.motor || 'OCR');
+    if (r.nacimiento) chips += chip('Nacimiento ' + r.nacimiento, 'ok');
+    if (r.vencimiento_dpi) chips += chip('DPI vence ' + r.vencimiento_dpi);
+    var parcial = r.nombre_parcial ? '<div style="margin-top:6px;color:var(--acento-ambar)">El nombre salió de la franja del DPI, que solo trae el primer nombre y el primer apellido: complete el resto.</div>' : '';
+    var aviso = parcial + '<div style="margin-top:6px;color:var(--acento-ambar)">Es un DPI: se llenaron nombre, CUI y nacionalidad. Las fechas del pasaporte (emisión y vencimiento) no vienen en el DPI: escanee el pasaporte o escríbalas.</div>';
+    mostrarResultado('<strong>DPI escaneado.</strong> Revise los datos.<div class="chips">' + chips + '</div>' + aviso);
+    if (!el.vencimiento.value) el.vencimiento.focus();
+  }
+
   function aplicarEscaneo(r) {
     terminarEscaneo();
     if (!r || !r.ok) { mostrarError((r && r.error) || 'Error desconocido.'); return; }
+    if (r.es_dpi) { aplicarDpi(r); return; }
     var v = r.verificacion || {}, cor = r.corregidos || [];
     function estadoDe(clave) {
       if (cor.indexOf(clave) !== -1) return ['revisar', 'Corregido: revise'];

@@ -444,6 +444,12 @@ def _limpiar_nombres(bruto):
             if m and lista_tokens[-1] not in _NOMBRES and lista_tokens[-1] not in _APELLIDOS \
                     and (m.group(1) in _NOMBRES or m.group(1) in _APELLIDOS):
                 lista_tokens[-1] = m.group(1)
+    # un '<' suelto entre dos palabras se lee a veces como K: "ABNERK ABIMAEL" -> "ABNER ABIMAEL"
+    for lista_tokens in (no, ap):
+        for i in range(len(lista_tokens) - 1):
+            t = lista_tokens[i]
+            if t.endswith("K") and len(t) >= 4 and t not in _NOMBRES and t not in _APELLIDOS and t[:-1] not in ("ISAA",):
+                lista_tokens[i] = t[:-1]
     no = _separar_pegados(no)
     ap = _separar_pegados(ap)
     no = [_corregir_token(t, _NOMBRES, _APELLIDOS)[0] for t in no]
@@ -556,6 +562,7 @@ def _interpretar(l1, l2, largo):
         "nombres": nombres,
         "nombre_completo": " ".join(p for p in (nombres, apellidos) if p),
         "numero": numero,
+        "tipo": l1[0],
         "pais_emisor": pais_emisor,
         "nacionalidad": nac,
         "nacionalidad_nombre": PAISES.get(nac, ""),
@@ -798,7 +805,10 @@ def _nombres_de_texto(texto, pistas=(), pistas_ap=(), pistas_no=()):
             i_no = i
     ap, no, j_ap = [], [], None
     if i_ap is not None:
-        for j in range(i_ap + 1, min(i_ap + 3, len(lineas))):
+        tope = min(i_ap + 3, len(lineas))
+        if i_no is not None and i_no > i_ap:
+            tope = min(tope, i_no)   # pasada la etiqueta "Nombres" ya no son apellidos
+        for j in range(i_ap + 1, tope):
             if toks(j):
                 ap, j_ap = toks(j), j
                 break
@@ -985,7 +995,11 @@ def _fusionar_campo(m, v, textos=()):
     elif m_en_v:
         base, otra = list(v), m
     else:
-        return list(v)
+        # chocan: la impresa solo gana si es al menos tan completa como la MRZ (si no, el OCR se comió letras: LES por MORALES)
+        confirmadas = sum(1 for t in m if busca(t, v))
+        if sum(map(len, v)) >= sum(map(len, m)) and all(_token_bueno(t) for t in v) and confirmadas >= len(m) / 2.0:
+            return list(v)
+        return list(m)
     # palabra por palabra: la más larga (el OCR pierde letras con más frecuencia de las que inventa)
     def votos(palabra):
         return sum(1 for tx in textos if re.search(r"(?<![A-ZÁÉÍÓÚÑ])" + re.escape(palabra) + r"(?![A-ZÁÉÍÓÚÑ])", tx))
@@ -1012,7 +1026,9 @@ def mejorar_con_zona_visual(res, vis, ctx=None):
     dudoso = (not verificado) or ("numero" in res.get("corregidos", []))
     if res.get("numero") in vis["numeros"] and verificado:
         cambios["numero_verificado"] = True   # coincide con lo impreso: confirmado por dos vías
-    elif dudoso:
+    elif dudoso or (vis["numeros"] and sum(vis.get("numeros_n", {}).get(c, 1) for c in vis["numeros"]) >= 2):
+        # (el control del número lo pasa un número falso 1 de cada 10 veces: si lo impreso, repetido, dice otra cosa
+        #  y cumple el mismo control, manda lo impreso)
         docs = list(ctx.get("docs") or []) or [(ctx.get("doc_parcial") or res.get("numero", ""), c1)]
         puntos = {}
         for c in vis["numeros"]:
@@ -1024,7 +1040,7 @@ def mejorar_con_zona_visual(res, vis, ctx=None):
                 conocidos = [(a, b) for a, b in zip(d9, c) if a != "?"]
                 if sum(1 for a, b in conocidos if a == b) >= min(3, len(conocidos)):
                     sup += 1
-            if sup:
+            if sup and (dudoso or vis.get("numeros_n", {}).get(c, 1) >= 2):
                 puntos[c] = (sup, vis.get("numeros_n", {}).get(c, 1))
         if puntos:
             orden = sorted(puntos.items(), key=lambda kv: kv[1], reverse=True)
@@ -1083,6 +1099,11 @@ def mejorar_con_zona_visual(res, vis, ctx=None):
     mrz_ap, mrz_no = res.get("apellidos", "").split(), res.get("nombres", "").split()
     mrz_tokens = mrz_ap + mrz_no
     vis_ap, vis_no = vis["apellidos"].split(), vis["nombres"].split()
+    if vis_ap and vis_no and not mrz_no and len(mrz_ap) > len(vis_ap):
+        # el separador << se leyó mal y los nombres quedaron pegados a los apellidos: se parte según lo impreso
+        cola = [t for t in mrz_ap[len(vis_ap):] if len(t) > 1]
+        mrz_ap, mrz_no = mrz_ap[:len(vis_ap)], cola
+        mrz_tokens = mrz_ap + mrz_no
     if vis_ap or vis_no:
         todo = vis_ap + vis_no
         if not mrz_tokens or _nombre_coincide(mrz_tokens, todo) >= 0.5 or not (mrz_ap and mrz_no):
@@ -1473,6 +1494,9 @@ def _localizar_mrz_todas(g, maximo=3):
         # puntaje: dos líneas parejas y anchas son MRZ; una franja pegada al borde inferior suele ser un borde oscuro
         pegada = ultimo[1] >= h - 3
         puntaje = (2.0 if corte is not None else 0.0) + ancho_tinta - (1.5 if pegada else 0.0)
+        # dos líneas MRZ ocupan ~0.1–0.2 del ancho de la foto; un bloque mucho más alto es la zona impresa, no la MRZ
+        if (abajo - arriba) / float(w) > 0.28:
+            puntaje -= 1.6
         if corte is not None:
             a1 = runs[j - 1][1] - runs[j - 1][0] + 1
             if max(a1, alto_linea) > 1.8 * min(a1, alto_linea):
@@ -1674,11 +1698,12 @@ def _leer_por_lineas(var, corte):
     return _pegar(l1), _pegar(l2)
 
 
-def leer_mrz_pagina(img):
+def leer_mrz_pagina(img, presupuesto=None):
     """Lee la MRZ: endereza, localiza las líneas, lee cada una con varias versiones de la imagen y vota."""
     if np is None:
         return _leer_basico(img)
     t0 = time.perf_counter()
+    limite_seg = presupuesto or _PRESUPUESTO_SEG
     _DIAG["errores"], _DIAG["texto"] = [], []
     g = ImageOps.grayscale(img)
     if g.width > 3200:  # fotos enormes: reducir acelera sin perder lectura
@@ -1698,7 +1723,7 @@ def leer_mrz_pagina(img):
     for arriba, abajo, ancho, izq, der, corte in zonas:
         recorte = g.crop((int(g.width * izq), int(g.height * arriba), int(g.width * der), int(g.height * abajo)))
         for nombre, var in _variantes(recorte, ancho):
-            if time.perf_counter() - t0 > _PRESUPUESTO_SEG:
+            if time.perf_counter() - t0 > limite_seg:
                 break
             if corte:
                 l1, l2 = _leer_por_lineas(var, corte)
@@ -1712,11 +1737,11 @@ def leer_mrz_pagina(img):
                 lineas1.append(res["_l1"]); lineas2.append(res["_l2"])
                 if _acuerdo(resultados):
                     return _mejor_resultado(resultados)
-            if time.perf_counter() - t0 > _PRESUPUESTO_SEG:
+            if time.perf_counter() - t0 > limite_seg:
                 break
         if resultados and max(r["puntaje"] for r in resultados) >= 3 and len(resultados) >= 3:
             break
-        if time.perf_counter() - t0 > _PRESUPUESTO_SEG:
+        if time.perf_counter() - t0 > limite_seg:
             break
 
     # voto carácter a carácter entre todas las lecturas (rescata errores en posiciones distintas)
@@ -1767,6 +1792,52 @@ def _nombre_plausible(res):
     return bool(res["apellidos"] or res["nombres"])
 
 
+def cui_valido(c):
+    """Dígito verificador del CUI guatemalteco: los 8 primeros dígitos con pesos 2..9, módulo 11 = noveno dígito."""
+    if len(c) < 9 or not c[:9].isdigit():
+        return False
+    return sum(int(d) * (i + 2) for i, d in enumerate(c[:8])) % 11 == int(c[8])
+
+
+def _reparar_numero_gtm(res):
+    """Número de pasaporte guatemalteco (= 9 primeros dígitos del CUI) mal leído: se busca el único cambio de un dígito
+    que cumple a la vez el control de la MRZ y el del CUI."""
+    num, c1 = res.get("numero", ""), res.get("_c1", "")
+    if "GTM" not in (res.get("pais_emisor"), res.get("nacionalidad")) or len(num) != 9 or not num.isdigit() or not c1.isdigit():
+        return
+    if cui_valido(num):
+        return
+    cands = []
+    for i in range(9):
+        for d in "0123456789":
+            if d == num[i]:
+                continue
+            n2 = num[:i] + d + num[i + 1:]
+            if cui_valido(n2) and digito_control(n2) == int(c1):
+                cands.append(n2)
+    if len(cands) == 1:
+        res["numero"] = cands[0]
+        res.setdefault("corregidos", [])
+        if "numero" not in res["corregidos"]:
+            res["corregidos"].append("numero")
+        res.setdefault("verificacion", {})["numero"] = True
+
+
+def _lado_probable(g):
+    """True si el texto parece ir en vertical (foto de lado): el perfil de filas del 'texto' es más marcado al girar 90°."""
+    p = g.resize((600, max(1, int(g.height * 600 / g.width))), Image.BILINEAR)
+    plano, _ = _fondo_plano(p, 16)
+    med, osc = float(np.median(plano)), float(np.percentile(plano, 1.0))
+    if med - osc < 25:
+        return False
+    tinta = (plano < med - 0.45 * (med - osc)).astype(np.float32)
+
+    def nit(m):
+        d = np.diff(m.sum(axis=1))
+        return float((d * d).sum()) / max(1.0, float(m.sum()) ** 1.0)
+    return nit(tinta.T) > 1.25 * nit(tinta)
+
+
 def escanear(datos, nombre="", al_parcial=None):
     """Escanea un archivo. Devuelve el resultado; llama a al_parcial() con la emisión al final."""
     t0 = time.perf_counter()
@@ -1778,8 +1849,30 @@ def escanear(datos, nombre="", al_parcial=None):
     except Exception as e:  # archivo dañado o formato no soportado
         return {"ok": False, "error": f"No se pudo abrir el archivo ({e.__class__.__name__})."}
 
+    try:   # ¿es un DPI? (frente o reverso): se lee con su propio método
+        if _parece_dpi(paginas[0]):
+            dpi = escanear_dpi(paginas, est["detalle"], t0)
+            if dpi:
+                _escribir_log(nombre, "DPI leído")
+                return dpi
+    except Exception as e:
+        _escribir_log(nombre, f"DPI error {e!r}")
     resultado, pagina_ok = None, None
-    for pag in paginas:
+    try:
+        de_lado = np is not None and _lado_probable(ImageOps.grayscale(paginas[0]))
+    except Exception:
+        de_lado = False
+    if de_lado:
+        for rot in (270, 90):
+            try:
+                pr = paginas[0].rotate(rot, expand=True)
+                res = leer_mrz_pagina(pr, presupuesto=4.0)
+            except Exception:
+                res = None
+            if res and res["puntaje"] >= 3:
+                resultado, pagina_ok = res, pr
+                break
+    for pag in ([] if resultado else paginas):
         try:
             res = leer_mrz_pagina(pag)
         except RuntimeError as e:
@@ -1792,12 +1885,12 @@ def escanear(datos, nombre="", al_parcial=None):
     if not resultado or resultado["puntaje"] < 3:
         # foto de lado o al revés: se prueba girar la imagen (solo si en esa orientación se ve una franja MRZ)
         for pag in paginas[:2]:
-            for rot in (180, 90, 270):
+            for rot in ((180,) if de_lado else (180, 90, 270)):
                 try:
                     pr = pag.rotate(rot, expand=True)
                     if not _localizar_mrz_todas(ImageOps.grayscale(pr).resize((900, max(1, int(pr.height * 900 / pr.width))))):
                         continue
-                    res = leer_mrz_pagina(pr)
+                    res = leer_mrz_pagina(pr, presupuesto=4.0)
                 except Exception:
                     res = None
                 if res and res["puntaje"] >= 3 and (resultado is None or res["puntaje"] > resultado["puntaje"]):
@@ -1805,11 +1898,26 @@ def escanear(datos, nombre="", al_parcial=None):
                     break
             if resultado and resultado["puntaje"] >= 3:
                 break
+    if resultado and (resultado["puntaje"] == 0 or re.search(r"\d", resultado.get("nombre_completo", ""))):
+        resultado = None   # ningún control cuadró (o el nombre trae números): es ruido del OCR, no un pasaporte leído
+        try:
+            dpi = escanear_dpi(paginas, est["detalle"], t0)
+            if dpi and (dpi.get("numero") or dpi.get("nombre_completo")):
+                return dpi
+        except Exception:
+            pass
     if not resultado:
         try:
             resultado = resultado_solo_visual(pagina_ok or paginas[0])
         except Exception:
             resultado = None
+    if not resultado:
+        try:
+            dpi = escanear_dpi(paginas, est["detalle"], t0)
+            if dpi and (dpi.get("numero") or dpi.get("nombre_completo")):
+                return dpi
+        except Exception:
+            pass
     if not resultado:
         visto = " || ".join(_DIAG["texto"]) or "(el OCR no devolvió texto)"
         _escribir_log(nombre, "TEXTO DEL OCR: " + visto)
@@ -1822,6 +1930,25 @@ def escanear(datos, nombre="", al_parcial=None):
                          + (" El OCR de Windows no lee bien la zona MRZ (las líneas con <<<): instale Tesseract (ver LEEME.txt) y la app lo usará sola."
                             if est["motor"] == "windows" else "")}
 
+    if resultado.get("tipo") != "V" and not (resultado.get("verificacion") or {}).get("compuesto"):
+        try:   # las visas traen MRZ pero sin dígito compuesto: se confirma por sus rótulos impresos
+            base = pagina_ok or paginas[0]
+            gv = ImageOps.grayscale(base)
+            gv = gv.resize((1000, max(1, int(gv.height * 1000 / gv.width))), Image.LANCZOS)
+            tv = leer_texto(gv.crop((0, int(gv.height * 0.40), gv.width, int(gv.height * 0.80))), "zona").upper()
+            if re.search(r"\bVISA\b|VISAS?\b", tv) and re.search(r"ISSUING|CONTROL ?NUMBER|ENTRIES|ANNOTATION|UNITED ?STATES|SURNAM", tv):
+                resultado["tipo"] = "V"
+        except Exception:
+            pass
+    if resultado.get("tipo") == "V":
+        return {"ok": False, "es_visa": True,
+                "error": "Esta imagen es una visa, no la página de datos del pasaporte. "
+                         "Escanee la página con la foto y las dos líneas de letras (<<<) del pasaporte."}
+
+    try:
+        _reparar_numero_gtm(resultado)
+    except Exception:
+        pass
     ctx = {"c1": resultado.get("_c1", ""), "doc_parcial": resultado.get("_doc_parcial", ""),
            "docs": resultado.get("_docs", []), "c3": resultado.get("_c3", "")}
     _escribir_log(nombre, f"OK | motor={est['detalle']} | puntaje={resultado['puntaje']} | lecturas={resultado.get('lecturas')}")
@@ -1859,3 +1986,272 @@ def escanear(datos, nombre="", al_parcial=None):
 
         threading.Thread(target=fase2, daemon=True).start()
     return resultado
+
+
+# --------------------------------------------------------------------------
+# DPI guatemalteco (documento de identidad, 3 líneas MRZ de 30 caracteres — formato TD1)
+# --------------------------------------------------------------------------
+_MESES_ES = {"ENE": 1, "FEB": 2, "MAR": 3, "ABR": 4, "MAY": 5, "JUN": 6, "JUL": 7, "AGO": 8, "SEP": 9, "SET": 9,
+             "OCT": 10, "NOV": 11, "DIC": 12}
+
+
+def _sin_tildes(t):
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFD", t) if unicodedata.category(c) != "Mn")
+
+
+def interpretar_td1(l1, l2, l3=""):
+    """DPI / tarjeta de identidad (TD1): 3 líneas de 30. Devuelve dict (con 'puntaje' = controles OK) o None."""
+    l1, l2 = (l1 + "<" * 30)[:30], (l2 + "<" * 30)[:30]
+    if not l1.startswith("I") or len(l1.rstrip("<")) < 14:
+        return None
+    pais = _forzar_letras(l1[2:5])
+    num9, c1 = _forzar_digitos(l1[5:14]), _forzar_digitos(l1[14])
+    opcional = l1[15:30]
+    nac_s, c_nac = _forzar_digitos(l2[0:6]), _forzar_digitos(l2[6])
+    sexo = l2[7] if l2[7] in "MF<" else ("M" if l2[7] in "NH" else "<")
+    ven_s, c_ven = _forzar_digitos(l2[8:14]), _forzar_digitos(l2[14])
+    nac = _forzar_letras(l2[15:18])
+    c_comp = _forzar_digitos(l2[29])
+    ok = {"numero": num9.isdigit() and c1.isdigit() and digito_control(num9) == int(c1),
+          "nacimiento": nac_s.isdigit() and c_nac.isdigit() and digito_control(nac_s) == int(c_nac),
+          "vencimiento": ven_s.isdigit() and c_ven.isdigit() and digito_control(ven_s) == int(c_ven)}
+    comp = l1[5:30] + l2[0:7] + l2[8:15] + l2[18:29]
+    comp = _forzar_digitos(comp) if False else comp
+    try:
+        ok["compuesto"] = c_comp.isdigit() and digito_control(comp) == int(c_comp)
+    except Exception:
+        ok["compuesto"] = False
+    nombre = re.sub(r"<+", " ", re.sub(r"[<KCL]{3,}$", "", l3.rstrip("<"))).strip()
+    l3 = re.sub(r"[<K]{2,}", "<<", l3.rstrip("<")) if l3 else ""   # el relleno << se lee como K, <K<, KK...
+    l3 = re.sub(r"(<<)+", "<<", l3)
+    ap, no = _limpiar_nombres(l3) if l3 else ("", "")
+
+    def fecha(s, futuro):
+        if not s.isdigit() or len(s) != 6:
+            return ""
+        aa, mm, dd = int(s[:2]), int(s[2:4]), int(s[4:6])
+        hoy = dt.date.today().year % 100
+        anio = 2000 + aa if (futuro or aa <= hoy) else 1900 + aa
+        try:
+            return dt.date(anio, mm, dd).strftime("%d/%m/%Y")
+        except ValueError:
+            return ""
+    cui = num9 + opcional[:4] if (opcional[:4].isdigit() and num9.isdigit()) else ""
+    return {"tipo": "I", "pais_emisor": pais, "numero9": num9, "cui": cui, "opcional": opcional,
+            "nacimiento": fecha(nac_s, False), "sexo": sexo if sexo != "<" else "", "vencimiento_dpi": fecha(ven_s, True),
+            "nacionalidad": nac, "apellidos": ap, "nombres": no, "verificacion": ok,
+            "puntaje": sum(bool(v) for v in ok.values())}
+
+
+def _leer_td1(img):
+    """Busca las 3 líneas de 30 caracteres en la mitad inferior del DPI (reverso)."""
+    g = ImageOps.grayscale(img)
+    mejor, t0 = None, time.perf_counter()
+    for arriba in (0.45, 0.0):
+        recorte = g.crop((0, int(g.height * arriba), g.width, g.height))
+        for _, var in _variantes(recorte, 1800):
+            if time.perf_counter() - t0 > 9:
+                return mejor
+            try:
+                texto = leer_texto(var, "mrz")
+            except Exception:
+                continue
+            lineas = [_limpiar_linea(l) for l in texto.splitlines()]
+            lineas = [l for l in lineas if 22 <= len(l) <= 36]
+            for i in range(len(lineas) - 1):
+                if not lineas[i].startswith("I"):
+                    continue
+                r = interpretar_td1(lineas[i], lineas[i + 1], lineas[i + 2] if i + 2 < len(lineas) else "")
+                if r and (mejor is None or r["puntaje"] > mejor["puntaje"]):
+                    mejor = r
+                if mejor and mejor["puntaje"] >= 4:
+                    return mejor
+        if mejor and mejor["puntaje"] >= 3:
+            break
+    return mejor
+
+
+def _leer_frente_dpi(img):
+    """Frente del DPI: CUI, nombres, apellidos y fecha de nacimiento impresos."""
+    from collections import Counter
+    g = ImageOps.grayscale(img)
+    if g.height > g.width * 1.1:      # foto con frente y reverso apilados: el frente es la mitad de arriba
+        g = g.crop((0, 0, g.width, int(g.height * 0.56)))
+    g = g.resize((1800, max(1, int(g.height * 1800 / g.width))), Image.LANCZOS)
+    textos = []
+    for variante, modo in ((g, "zona"), (g, "mrz"), (ImageOps.autocontrast(g, cutoff=2), "zona")):
+        try:
+            textos.append(leer_texto(variante, modo))
+        except Exception:
+            pass
+    out = {"cui": "", "nombres": "", "apellidos": "", "nacimiento": "", "sexo": "", "textos": textos}
+    votos = Counter()
+    for t in textos:
+        for m in re.finditer(r"(?<!\d)(\d{4})\s?(\d{5})\s?(\d{4})(?!\d)", t):
+            votos["".join(m.groups())] += 1
+        for m in re.finditer(r"(?<!\d)(\d{13})(?!\d)", t):
+            votos[m.group(1)] += 1
+    if votos:
+        validos = [c for c in votos if cui_valido(c)]
+        if validos:
+            out["cui"] = max(validos, key=lambda c: votos[c])
+        else:   # un solo dígito mal leído: se acepta el único cambio que cumple el verificador del CUI
+            base = votos.most_common(1)[0][0]
+            reparados = [base[:i] + d + base[i + 1:] for i in range(9) for d in "0123456789" if d != base[i] and cui_valido(base[:i] + d + base[i + 1:])]
+            out["cui"] = reparados[0] if len(reparados) == 1 else base
+            out["cui_dudoso"] = len(reparados) != 1
+    rotulos = ("NACIONALIDAD", "FECHA", "SEXO", "PAIS", "FIRMA", "CODIGO", "IDENTIFICACION", "REPUBLICA", "REGISTRO", "GTM")
+    parseos = []
+    fechas = []
+    for t in textos:
+        lineas = [re.sub(r"\s+", " ", _sin_tildes(l)).strip().upper() for l in t.splitlines()]
+        lineas = [l for l in lineas if l]
+        i_no = next((i for i, l in enumerate(lineas) if re.match(r"^NOMBRES?\b", l)), None)
+        i_ap = next((i for i, l in enumerate(lineas) if re.match(r"^APELLIDOS?\b", l)), None)
+        i_na = next((i for i, l in enumerate(lineas) if re.match(r"^NACIONALIDA", l)), None)
+
+        def bloque(ini, fin):
+            res = []
+            for l in lineas[ini + 1:(fin if fin else ini + 8)]:
+                if re.fullmatch(r"[A-Z]{2,}( [A-Z]{2,})*", l) and not any(p in l for p in rotulos):
+                    tk = l.split()
+                    conectores = {"DE", "LA", "DEL", "LOS", "LAS", "Y", "SAN", "SANTA", "MC", "VAN", "VON", "DA", "DI"}
+                    # en el DPI cada nombre va en su propia línea: una línea de varias palabras desconocidas es ruido del OCR
+                    if len(tk) == 1 and len(l) >= 3 or any(t in conectores for t in tk) or all(t in _NOMBRES or t in _APELLIDOS for t in tk):
+                        res.append(l)
+            return " ".join(res[:3])
+        no = bloque(i_no, i_ap if i_ap and i_ap > i_no else None) if i_no is not None else ""
+        ap = bloque(i_ap, i_na if i_na and i_na > i_ap else None) if i_ap is not None else ""
+        parseos.append((ap, no))
+        for m in re.finditer(r"(?<!\d)(\d{1,2})\s*(ENE|FEB|MAR|ABR|MAY|JUN|JUL|AGO|SEP|OCT|NOV|DIC)\s*(\d{4})", " ".join(lineas)):
+            try:
+                fechas.append(dt.date(int(m.group(3)), _MESES_ES[m.group(2)], int(m.group(1))))
+            except ValueError:
+                pass
+        todo = " ".join(lineas)
+        if not out["sexo"]:
+            out["sexo"] = "M" if "MASCULINO" in todo else ("F" if "FEMENINO" in todo else "")
+
+    def puntuar(tokens):
+        return sum(1 for t in tokens if t in _NOMBRES or t in _APELLIDOS) * 2 + sum(len(t) >= 3 for t in tokens)
+    def reparar(tokens):
+        return ["J" + t if (t not in _NOMBRES and t not in _APELLIDOS and ("J" + t) in _NOMBRES) else t for t in tokens]
+    # lectura sin depender de los rótulos (a menudo ilegibles): las líneas de solo letras que quedan se reparten
+    # en nombres (antes del rótulo de apellidos) y apellidos (después)
+    claves = ("REPUBLICA", "GUATEMALA", "CENTROAMERICA", "REGISTRO", "NACIONAL", "DOCUMENTO", "PERSONAL", "IDENTIFICACION", "DPI",
+              "CODIGO", "UNICO", "NOMBRE", "NAMES", "GIVEN", "SURNAME", "NACIONALIDAD", "NATIONALITY", "COUNTRY", "BIRTH", "SEXO",
+              "GENDER", "MASCULINO", "FEMENINO", "FECHA", "DATE", "FIRMA", "HOLDER", "SIGNATURE", "RENAP", "PAIS", "NAC", "OF", "DE LAS")
+    for t in textos:
+        lineas = [re.sub(r"\s+", " ", _sin_tildes(l)).strip().upper() for l in t.splitlines()]
+        i_ap = next((i for i, l in enumerate(lineas) if re.search(r"APELL|PELLID|SURNAM|URNAM", l)), None)
+        i_na = next((i for i, l in enumerate(lineas) if re.search(r"NACIONALID|NATIONALIT", l)), None)
+        if i_ap is None:
+            continue
+        def limpias(rango):
+            res = []
+            for l in rango:
+                tk = [x for x in l.split() if len(x) >= 2]
+                if tk and re.fullmatch(r"[A-Z ]{3,}", " ".join(tk)) and not any(c in " ".join(tk) for c in claves):
+                    res.append(" ".join(tk))
+            return res
+        antes = [l for l in lineas[:i_ap]]
+        for j in range(len(antes) - 1, -1, -1):   # los nombres van después del rótulo NOMBRE/GIVEN
+            if re.search(r"NOMBRE|GIVEN|WOMGRE|HOMBRE", antes[j]):
+                antes = antes[j:]
+                break
+        else:
+            antes = antes[-6:]
+        no2 = " ".join(limpias(antes)[:3])
+        ap2 = " ".join(limpias(lineas[i_ap + 1:(i_na if i_na and i_na > i_ap else i_ap + 6)])[:3])
+        if no2 or ap2:
+            parseos.append((ap2, no2))
+    mejor_ap = max((reparar(p[0].split()) for p in parseos), key=puntuar, default=[])
+    mejor_no = max((reparar(p[1].split()) for p in parseos), key=puntuar, default=[])
+    out["apellidos"], out["nombres"] = " ".join(mejor_ap), " ".join(mejor_no)
+    hoy = dt.date.today()
+    nacs = sorted(f for f in fechas if f < hoy - dt.timedelta(days=365 * 3))
+    if nacs:
+        f = nacs[0]
+        out["nacimiento"] = f.strftime("%d/%m/%Y")
+    return out
+
+
+def _parece_dpi(img):
+    """True si la imagen es un DPI (frente o reverso): se mira el texto impreso y la MRZ de 3 líneas (IDGTM...)."""
+    g = ImageOps.grayscale(img)
+    cuerpo = g.resize((1100, max(1, int(g.height * 1100 / g.width))), Image.LANCZOS)
+
+    def pista(t):
+        t = _sin_tildes(t).upper().replace(" ", "")
+        return bool(re.search(r"RENAP|DOCUMENTOPERSONALDEIDENT|CODIGOUNICODEIDENT|REGISTRONACIONALDELASPERSONAS|I?DGTM\d{6}", t))
+    try:
+        if pista(leer_texto(cuerpo, "zona")):
+            return True
+        # reverso: la MRZ de 3 líneas empieza por IDGTM; se busca en la mitad inferior con el OCR de MRZ
+        inf = g.crop((0, int(g.height * 0.45), g.width, g.height))
+        for _, var in _variantes(inf, 1400):
+            if pista(leer_texto(var, "mrz")):
+                return True
+            break
+    except Exception:
+        pass
+    return False
+
+
+def escanear_dpi(paginas, motor_detalle, t0):
+    """Lee un DPI (frente y/o reverso) y devuelve el mismo formato de resultado que el pasaporte, sin fechas del pasaporte."""
+    pag = paginas[0]
+    td1 = _leer_td1(pag)
+    frente = _leer_frente_dpi(pag)
+    cui = ""
+    if td1 and td1["puntaje"] >= 2 and td1["cui"]:
+        cui = td1["cui"]
+        if frente["cui"] and frente["cui"][:9] == td1["numero9"] and frente["cui"] != cui and frente["cui"].endswith(td1["cui"][9:]):
+            cui = frente["cui"]
+    elif frente["cui"]:
+        cui = frente["cui"]
+    if td1 and frente["cui"] and td1["puntaje"] >= 2 and frente["cui"][:9] != td1["numero9"]:
+        frente["cui"] = ""   # el CUI impreso no cuadra con la MRZ: se confía en la MRZ
+    ap = frente["apellidos"] or (td1["apellidos"] if td1 else "")
+    no = frente["nombres"] or (td1["nombres"] if td1 else "")
+    if td1 and td1["puntaje"] >= 3:
+        # la MRZ trae solo el primer apellido y el primer nombre: se usan para confirmar el impreso
+        if ap and td1["apellidos"] and ap.split()[0] != td1["apellidos"].split()[0] and _distancia(ap.split()[0], td1["apellidos"].split()[0]) <= 2:
+            ap = " ".join([td1["apellidos"].split()[0]] + ap.split()[1:])
+        if no and td1["nombres"] and no.split()[0] != td1["nombres"].split()[0] and _distancia(no.split()[0], td1["nombres"].split()[0]) <= 2:
+            no = " ".join([td1["nombres"].split()[0]] + no.split()[1:])
+    # solo se aceptan palabras que la MRZ confirma, que están en los diccionarios o que el OCR repite en 2+ lecturas
+    textos_f = [_sin_tildes(t).upper() for t in frente.get("textos", [])]
+
+    def repetida(p):
+        return sum(1 for tx in textos_f if re.search(r"(?<![A-Z])" + re.escape(p) + r"(?![A-Z])", tx)) >= 2
+
+    def depurar(tokens, mrz_tokens):
+        out = []
+        for i, t in enumerate(tokens):
+            if any(_parecidos(t, m) for m in mrz_tokens) or t in _NOMBRES or t in _APELLIDOS or t in _PARTICULAS or (repetida(t) and len(t) >= 3):
+                out.append(t)
+        if mrz_tokens and not any(_parecidos(out[0], mrz_tokens[0]) for _ in [0]) if out else False:
+            out = []
+        return out or list(mrz_tokens)
+    if td1 and td1["puntaje"] >= 2:
+        ap = " ".join(depurar(ap.split(), td1["apellidos"].split())) if (ap or td1["apellidos"]) else ""
+        no = " ".join(depurar(no.split(), td1["nombres"].split())) if (no or td1["nombres"]) else ""
+    else:
+        ap = " ".join(t for t in ap.split() if t in _APELLIDOS or t in _PARTICULAS or repetida(t))
+        no = " ".join(t for t in no.split() if t in _NOMBRES or repetida(t))
+    if not (cui or ap or no):
+        return None
+    nac = (td1 or {}).get("nacimiento") or frente["nacimiento"]
+    verif = dict((td1 or {}).get("verificacion") or {"numero": False, "nacimiento": False, "vencimiento": False, "compuesto": False})
+    return {"ok": True, "es_dpi": True, "tipo": "I", "motor": motor_detalle, "segundos": round(time.perf_counter() - t0, 2),
+            "apellidos": ap, "nombres": no, "nombre_completo": " ".join(p for p in (no, ap) if p),
+            "numero": cui, "numero_nota": "" if ((td1 and td1["puntaje"] >= 3) or (cui and cui_valido(cui) and not frente.get("cui_dudoso"))) else "CUI sin comprobar: verifique",
+            "pais_emisor": "GTM", "nacionalidad": "GTM", "nacionalidad_nombre": "Guatemala",
+            "nacimiento": nac, "sexo": (td1 or {}).get("sexo") or frente["sexo"],
+            "vencimiento": "", "vencimiento_dpi": (td1 or {}).get("vencimiento_dpi", ""),
+            "verificacion": verif, "corregidos": [], "puntaje": (td1 or {}).get("puntaje", 0),
+            "confianza": "alta" if (td1 and td1["puntaje"] >= 4) else ("media" if (td1 and td1["puntaje"] >= 3) or (cui and ap and no) else "baja"),
+            "nombre_parcial": bool(td1 and td1["puntaje"] >= 2 and ap == td1["apellidos"] and no == td1["nombres"]),
+            "aviso": "Es un DPI: no trae fecha de vencimiento del pasaporte; llénela a mano."}
