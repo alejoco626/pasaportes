@@ -500,3 +500,11 @@ kbd {
 .metrica, .subpanel, .estado { animation: entrar .26s var(--curva) both; }
 .metrica + .metrica { animation-delay: .04s; }
 .subpanel { animation-delay: .06s; }
+
+/* Etiquetas que cambian según el documento (pasaporte / DPI) */
+.campo label, #estado .etq { transition: opacity .11s ease; }
+.etq-cambia { opacity: 0; }
+.campo[data-campo="emision"], .campo[data-campo="vencimiento"], .campo[data-campo="regreso"] { transition: opacity .18s ease; }
+body.modo-dpi .campo[data-campo="emision"], body.modo-dpi .campo[data-campo="vencimiento"] { opacity: .45; }
+body.modo-dpi .campo[data-campo="emision"]:focus-within, body.modo-dpi .campo[data-campo="vencimiento"]:focus-within { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .campo label, #estado .etq, .campo[data-campo] { transition: none; } }

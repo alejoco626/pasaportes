@@ -377,7 +377,26 @@
   }
   function escapar(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 
+  /* Cambia las etiquetas según el documento leído (pasaporte o DPI) con un fundido corto */
+  var modoDocumento = 'pasaporte';
+  function cambiarTexto(nodo, texto) {
+    if (!nodo || nodo.textContent === texto) return;
+    nodo.classList.add('etq-cambia');
+    setTimeout(function () { nodo.textContent = texto; nodo.classList.remove('etq-cambia'); }, 110);
+  }
+  function modoDoc(tipo) {
+    if (tipo === modoDocumento) return;
+    modoDocumento = tipo;
+    var dpi = tipo === 'dpi';
+    document.body.classList.toggle('modo-dpi', dpi);
+    cambiarTexto($('label[for="numero"]'), dpi ? 'NÚMERO DE DPI (CUI)' : 'NÚMERO DE PASAPORTE');
+    cambiarTexto($('#estado .etq'), dpi ? 'DPI LEÍDO' : 'ESTADO DEL PASAPORTE');
+    el.numero.placeholder = 'Opcional';
+  }
+  FECHAS.forEach(function (id) { el[id].addEventListener('input', function () { modoDoc('pasaporte'); }); });
+
   function aplicarDpi(r) {
+    modoDoc('dpi');
     campoSet('nombre', r.nombre_completo, 'scan', 'Escaneado');
     campoSet('numero', r.numero, r.numero_nota ? 'revisar' : 'scan', r.numero_nota ? 'Revisar' : 'CUI del DPI');
     valoresEscaneo = { nombre: el.nombre.value, numero: el.numero.value, nacionalidad: '' };
@@ -389,13 +408,14 @@
     var parcial = r.nombre_parcial ? '<div style="margin-top:6px;color:var(--acento-ambar)">El nombre salió de la franja del DPI, que solo trae el primer nombre y el primer apellido: complete el resto.</div>' : '';
     var aviso = parcial + '<div style="margin-top:6px;color:var(--acento-ambar)">Es un DPI: se llenaron nombre, CUI y nacionalidad. Las fechas del pasaporte (emisión y vencimiento) no vienen en el DPI: escanee el pasaporte o escríbalas.</div>';
     mostrarResultado('<strong>DPI escaneado.</strong> Revise los datos.<div class="chips">' + chips + '</div>' + aviso);
-    if (!el.vencimiento.value) el.vencimiento.focus();
+    if (!el.regreso.value) el.regreso.focus();
   }
 
   function aplicarEscaneo(r) {
     terminarEscaneo();
     if (!r || !r.ok) { mostrarError((r && r.error) || 'Error desconocido.'); return; }
     if (r.es_dpi) { aplicarDpi(r); return; }
+    modoDoc('pasaporte');
     var v = r.verificacion || {}, cor = r.corregidos || [];
     function estadoDe(clave) {
       if (cor.indexOf(clave) !== -1) return ['revisar', 'Corregido: revise'];
@@ -555,6 +575,7 @@
     TEXTOS.concat(FECHAS).forEach(function (id) { el[id].value = ''; ponerInsignia(id, null); caja(id).classList.remove('cargando'); });
     clearTimeout(temporizadorEmision);
     $('#escaner-resultado').hidden = true;
+    modoDoc('pasaporte');
     recalcular(); el.nombre.focus();
     avisar('Todo limpiado', { accion: 'Deshacer', alAccion: function () { restaurar(s); }, duracion: 6000 });
   });
@@ -562,7 +583,7 @@
   function resumen() {
     var r = F.evaluar(leer()), L = [];
     function linea(t, v) { if (v) L.push(t + ': ' + v); }
-    linea('Cliente', el.nombre.value.trim()); linea('Pasaporte', el.numero.value.trim()); linea('Nacionalidad', el.nacionalidad.value.trim());
+    linea('Cliente', el.nombre.value.trim()); linea(modoDocumento === 'dpi' ? 'DPI (CUI)' : 'Pasaporte', el.numero.value.trim()); linea('Nacionalidad', el.nacionalidad.value.trim());
     linea('Emisión', el.emision.value); linea('Vencimiento', el.vencimiento.value); linea('Regreso', el.regreso.value);
     if (r.diasVigentes != null) linea('Días vigentes (emisión a vencimiento)', String(r.diasVigentes));
     if (r.diasRef != null) linea('Días vigentes a la fecha del regreso', String(r.diasRef));
